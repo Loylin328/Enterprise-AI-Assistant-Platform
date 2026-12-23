@@ -1,0 +1,38 @@
+[project]
+name = "myproject"
+version = "0.1.0"
+requires-python = ">=3.10.3"
+dependencies = [
+    "aiofiles>=23.2.0",
+    "alembic>=1.13.0",
+    "asyncpg>=0.29.0",
+    "datasets>=2.18.0",
+    "fastapi>=0.110.0",
+    "flagembedding>=1.2.10",
+    "httpx>=0.27.0",
+    "langchain>=0.2.0",
+    "langchain-core>=0.2.0",
+    "langchain-openai>=0.1.0",
+    "langfuse>=2.30.0",
+    "minio>=7.2.0",
+    "openai>=1.12.0",
+    "pydantic>=2.6.0",
+    "pydantic-settings>=2.2.0",
+    "pymilvus>=2.4.0",
+    "pypdf>=4.1.0",
+    "python-docx>=1.1.0",
+    "python-dotenv>=1.0.0",
+    "python-multipart>=0.0.9",
+    "redis>=5.0.0",
+    "scikit-learn>=1.4.0",
+    "sentence-transformers>=3.0.0",
+    "setuptools==81.0.0",
+    "sqlalchemy>=2.0.25",
+    "tiktoken>=0.6.0",
+    "torch>=2.2.0",
+    "transformers>=4.41.0",
+    "uvicorn[standard]>=0.27.0",
+]
+  
+[tool.uv]  
+index-url = "https://mirrors.aliyun.com/pypi/simple/" 

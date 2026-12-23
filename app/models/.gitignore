@@ -1,0 +1,8 @@
+# 忽略所有模型权重文件（体积大，不应提交到 Git）
+*
+
+# 但保留本 .gitignore 文件本身
+!.gitignore
+
+# 保留 README 说明文件（如果有）
+!README.md

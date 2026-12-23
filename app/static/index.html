@@ -1,0 +1,2056 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate">
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta http-equiv="Expires" content="0">
+    <title>企业智能助手平台</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+            background: #f7f7f8;
+            color: #333;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        .app-container {
+            display: flex;
+            height: 100vh;
+        }
+
+        /* ========== 左侧边栏 ========== */
+        .sidebar {
+            width: 280px;
+            background: #202123;
+            color: #fff;
+            display: flex;
+            flex-direction: column;
+            flex-shrink: 0;
+        }
+
+        .sidebar-header {
+            padding: 20px;
+            border-bottom: 1px solid #333;
+        }
+
+        .sidebar-title {
+            font-size: 16px;
+            font-weight: 600;
+            margin-bottom: 8px;
+        }
+
+        .sidebar-subtitle {
+            font-size: 12px;
+            color: #8e8ea0;
+        }
+
+        .new-chat-btn {
+            width: 100%;
+            padding: 12px;
+            background: #343541;
+            border: 1px solid #4d4d4f;
+            border-radius: 8px;
+            color: #fff;
+            font-size: 14px;
+            cursor: pointer;
+            margin-top: 12px;
+            transition: background 0.2s;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .new-chat-btn:hover {
+            background: #40414f;
+        }
+
+        .agent-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 12px;
+        }
+
+        .agent-section-title {
+            font-size: 12px;
+            color: #8e8ea0;
+            padding: 8px 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .agent-item {
+            padding: 12px;
+            border-radius: 8px;
+            cursor: pointer;
+            margin-bottom: 4px;
+            transition: background 0.2s;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .agent-item:hover {
+            background: #2a2b32;
+        }
+
+        .agent-item.active {
+            background: #343541;
+        }
+
+        .agent-icon {
+            width: 32px;
+            height: 32px;
+            border-radius: 6px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 16px;
+            flex-shrink: 0;
+        }
+
+        .agent-info {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .agent-name {
+            font-size: 14px;
+            font-weight: 500;
+            margin-bottom: 2px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .agent-desc {
+            font-size: 11px;
+            color: #8e8ea0;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .sidebar-footer {
+            padding: 16px;
+            border-top: 1px solid #333;
+            font-size: 12px;
+            color: #8e8ea0;
+        }
+
+        .tenant-select {
+            width: 100%;
+            padding: 8px;
+            background: #343541;
+            border: 1px solid #4d4d4f;
+            border-radius: 6px;
+            color: #fff;
+            font-size: 12px;
+            margin-top: 8px;
+        }
+
+        /* ========== 主对话区域 ========== */
+        .chat-container {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+        }
+
+        .chat-header {
+            height: 56px;
+            background: #fff;
+            border-bottom: 1px solid #e5e5e5;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 24px;
+            flex-shrink: 0;
+        }
+
+        .chat-header-left {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .chat-header-title {
+            font-size: 16px;
+            font-weight: 600;
+        }
+
+        .chat-header-badge {
+            padding: 2px 8px;
+            background: #e8f5e9;
+            color: #2e7d32;
+            border-radius: 12px;
+            font-size: 12px;
+        }
+
+        .chat-header-right {
+            display: flex;
+            gap: 8px;
+        }
+
+        .header-btn {
+            padding: 6px 12px;
+            background: #f5f5f5;
+            border: 1px solid #e0e0e0;
+            border-radius: 6px;
+            font-size: 13px;
+            color: #555;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .header-btn:hover {
+            background: #eeeeee;
+        }
+
+        .chat-messages {
+            flex: 1;
+            overflow-y: auto;
+            padding: 24px 0;
+        }
+
+        .message {
+            max-width: 800px;
+            margin: 0 auto 24px;
+            padding: 0 24px;
+            display: flex;
+            gap: 16px;
+        }
+
+        .message.user {
+            flex-direction: row-reverse;
+        }
+
+        .message-avatar {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+            flex-shrink: 0;
+        }
+
+        .message.user .message-avatar {
+            background: #5436da;
+            color: #fff;
+        }
+
+        .message.assistant .message-avatar {
+            background: #10a37f;
+            color: #fff;
+        }
+
+        .message-content {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .message.user .message-content {
+            text-align: right;
+        }
+
+        .message-bubble {
+            display: inline-block;
+            padding: 12px 16px;
+            border-radius: 12px;
+            max-width: 100%;
+            word-wrap: break-word;
+            line-height: 1.6;
+            font-size: 14px;
+            white-space: pre-wrap;
+        }
+
+        .message.user .message-bubble {
+            background: #5436da;
+            color: #fff;
+            border-bottom-right-radius: 4px;
+        }
+
+        .message.assistant .message-bubble {
+            background: #fff;
+            color: #333;
+            border: 1px solid #e5e5e5;
+            border-bottom-left-radius: 4px;
+        }
+
+        .message-sources {
+            margin-top: 8px;
+            font-size: 12px;
+            color: #888;
+        }
+
+        .source-tag {
+            display: inline-block;
+            padding: 2px 8px;
+            background: #f0f0f0;
+            border-radius: 4px;
+            margin-right: 6px;
+            margin-top: 4px;
+            font-size: 11px;
+            color: #666;
+        }
+
+        .typing-indicator {
+            display: inline-flex;
+            gap: 4px;
+            padding: 12px 16px;
+        }
+
+        .typing-dot {
+            width: 8px;
+            height: 8px;
+            background: #aaa;
+            border-radius: 50%;
+            animation: typing 1.4s infinite;
+        }
+
+        .typing-dot:nth-child(2) { animation-delay: 0.2s; }
+        .typing-dot:nth-child(3) { animation-delay: 0.4s; }
+
+        @keyframes typing {
+            0%, 60%, 100% { transform: translateY(0); }
+            30% { transform: translateY(-6px); }
+        }
+
+        /* ========== 欢迎页 ========== */
+        .welcome-screen {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 40px;
+            text-align: center;
+        }
+
+        .welcome-icon {
+            font-size: 48px;
+            margin-bottom: 24px;
+        }
+
+        .welcome-title {
+            font-size: 32px;
+            font-weight: 600;
+            margin-bottom: 12px;
+            color: #202123;
+        }
+
+        .welcome-subtitle {
+            font-size: 16px;
+            color: #666;
+            margin-bottom: 40px;
+        }
+
+        .quick-actions {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 12px;
+            max-width: 600px;
+            width: 100%;
+        }
+
+        .quick-action-card {
+            padding: 16px;
+            background: #fff;
+            border: 1px solid #e5e5e5;
+            border-radius: 12px;
+            cursor: pointer;
+            text-align: left;
+            transition: all 0.2s;
+        }
+
+        .quick-action-card:hover {
+            border-color: #5436da;
+            box-shadow: 0 2px 8px rgba(84, 54, 218, 0.1);
+        }
+
+        .quick-action-title {
+            font-size: 14px;
+            font-weight: 500;
+            margin-bottom: 4px;
+            color: #202123;
+        }
+
+        .quick-action-desc {
+            font-size: 12px;
+            color: #888;
+        }
+
+        /* ========== 输入区域 ========== */
+        .chat-input-area {
+            padding: 16px 24px 24px;
+            background: #f7f7f8;
+            flex-shrink: 0;
+        }
+
+        .input-wrapper {
+            max-width: 800px;
+            margin: 0 auto;
+            position: relative;
+        }
+
+        .input-container {
+            display: flex;
+            align-items: flex-end;
+            gap: 8px;
+            background: #fff;
+            border: 1px solid #e5e5e5;
+            border-radius: 12px;
+            padding: 8px 8px 8px 16px;
+            transition: border-color 0.2s;
+        }
+
+        .input-container:focus-within {
+            border-color: #5436da;
+            box-shadow: 0 0 0 3px rgba(84, 54, 218, 0.1);
+        }
+
+        .chat-textarea {
+            flex: 1;
+            border: none;
+            outline: none;
+            resize: none;
+            font-size: 14px;
+            font-family: inherit;
+            line-height: 1.5;
+            max-height: 200px;
+            padding: 8px 0;
+            background: transparent;
+        }
+
+        .send-btn {
+            width: 36px;
+            height: 36px;
+            border-radius: 8px;
+            background: #5436da;
+            border: none;
+            color: #fff;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 16px;
+            transition: background 0.2s;
+            flex-shrink: 0;
+        }
+
+        .send-btn:hover:not(:disabled) {
+            background: #4328b8;
+        }
+
+        .send-btn:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+
+        .input-hint {
+            text-align: center;
+            font-size: 12px;
+            color: #aaa;
+            margin-top: 8px;
+        }
+
+        /* ========== 滚动条美化 ========== */
+        .agent-list::-webkit-scrollbar,
+        .chat-messages::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .agent-list::-webkit-scrollbar-track,
+        .chat-messages::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        .agent-list::-webkit-scrollbar-thumb {
+            background: #444;
+            border-radius: 3px;
+        }
+
+        .chat-messages::-webkit-scrollbar-thumb {
+            background: #ccc;
+            border-radius: 3px;
+        }
+
+        /* ========== 响应式 ========== */
+        @media (max-width: 768px) {
+            .sidebar {
+                display: none;
+            }
+            .welcome-title { font-size: 24px; }
+            .quick-actions { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="app-container">
+        <!-- 左侧边栏 -->
+        <div class="sidebar">
+            <div class="sidebar-header">
+                <div class="sidebar-title">🤖 企业智能助手</div>
+                <div class="sidebar-subtitle">基于 LangGraph 的多 Agent 平台</div>
+                <button class="new-chat-btn" onclick="newChat()">
+                    <span>＋</span>
+                    <span>新建对话</span>
+                </button>
+            </div>
+
+            <div class="agent-list">
+                <div class="agent-section-title">智能体</div>
+
+                <div class="agent-item active" data-agent="qa" onclick="switchAgent('qa')">
+                    <div class="agent-icon" style="background: #e3f2fd; color: #1976d2;">💬</div>
+                    <div class="agent-info">
+                        <div class="agent-name">知识问答</div>
+                        <div class="agent-desc">基于知识库的智能问答</div>
+                    </div>
+                </div>
+
+                <div class="agent-item" data-agent="exam" onclick="switchAgent('exam')">
+                    <div class="agent-icon" style="background: #fff3e0; color: #f57c00;">📝</div>
+                    <div class="agent-info">
+                        <div class="agent-name">培训考核</div>
+                        <div class="agent-desc">智能批改 + 人工审核</div>
+                    </div>
+                </div>
+
+                <div class="agent-item" data-agent="resume" onclick="switchAgent('resume')">
+                    <div class="agent-icon" style="background: #e8f5e9; color: #388e3c;">📋</div>
+                    <div class="agent-info">
+                        <div class="agent-name">招聘初筛</div>
+                        <div class="agent-desc">简历六维度智能评分</div>
+                    </div>
+                </div>
+
+                <div class="agent-item" data-agent="interview" onclick="switchAgent('interview')">
+                    <div class="agent-icon" style="background: #f3e5f5; color: #7b1fa2;">🎙️</div>
+                    <div class="agent-info">
+                        <div class="agent-name">AI 初面</div>
+                        <div class="agent-desc">五阶段模拟面试</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="sidebar-footer">
+                <div>租户设置</div>
+                <select class="tenant-select" id="tenantSelect">
+                    <option value="tenant_default">默认租户</option>
+                    <option value="tenant_hr">HR 部门</option>
+                    <option value="tenant_it">IT 部门</option>
+                    <option value="tenant_ops">运营部门</option>
+                </select>
+            </div>
+        </div>
+
+        <!-- 主对话区域 -->
+        <div class="chat-container">
+            <div class="chat-header">
+                <div class="chat-header-left">
+                    <span class="chat-header-title" id="chatTitle">知识问答</span>
+                    <span class="chat-header-badge" id="chatBadge">RAG 检索增强</span>
+                </div>
+                <div class="chat-header-right">
+                    <button class="header-btn" onclick="toggleWebSearch()" id="webSearchBtn">🔍 联网搜索：关</button>
+                </div>
+            </div>
+
+            <div class="chat-messages" id="chatMessages">
+                <!-- 欢迎页 -->
+                <div class="welcome-screen" id="welcomeScreen">
+                    <div class="welcome-icon" id="welcomeIcon">💬</div>
+                    <div class="welcome-title" id="welcomeTitle">知识问答 Agent</div>
+                    <div class="welcome-subtitle" id="welcomeSubtitle">基于 RAG 检索增强，为你提供精准的知识问答服务</div>
+                    <div class="quick-actions" id="quickActions">
+                        <div class="quick-action-card" onclick="sendQuickMessage('公司年假政策是怎样的？')">
+                            <div class="quick-action-title">📅 年假政策</div>
+                            <div class="quick-action-desc">了解公司休假制度</div>
+                        </div>
+                        <div class="quick-action-card" onclick="sendQuickMessage('如何申请报销？')">
+                            <div class="quick-action-title">💰 报销流程</div>
+                            <div class="quick-action-desc">费用报销操作指南</div>
+                        </div>
+                        <div class="quick-action-card" onclick="sendQuickMessage('新员工入职流程是什么？')">
+                            <div class="quick-action-title">👋 入职指南</div>
+                            <div class="quick-action-desc">新员工入职指引</div>
+                        </div>
+                        <div class="quick-action-card" onclick="sendQuickMessage('绩效考核标准是什么？')">
+                            <div class="quick-action-title">📊 绩效考核</div>
+                            <div class="quick-action-desc">绩效评估标准说明</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="chat-input-area">
+                <div class="input-wrapper">
+                    <div class="input-container">
+                        <textarea
+                            class="chat-textarea"
+                            id="chatInput"
+                            placeholder="输入你的问题，按 Enter 发送，Shift+Enter 换行"
+                            rows="1"
+                            onkeydown="handleKeydown(event)"
+                            oninput="autoResize(this)"
+                        ></textarea>
+                        <button class="send-btn" id="sendBtn" onclick="sendMessage()" title="发送">
+                            ➤
+                        </button>
+                    </div>
+                    <div class="input-hint">企业智能助手平台 v1.0 · 内容仅供参考</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ========== 状态管理 ==========
+        let currentAgent = 'qa';
+        let currentSessionId = null;
+        let isLoading = false;
+        let enableWebSearch = false;
+        let messages = [];
+        let activeAbortController = null; // 当前在途请求，用于切换 Agent 时中止
+
+        // 每个 Agent 一个独立聊天窗口：切换时暂存/恢复，不丢失各自的对话
+        const agentWindows = {
+            qa: { messages: [], sessionId: null },
+            exam: { messages: [], sessionId: null },
+            resume: { messages: [], sessionId: null },
+            interview: { messages: [], sessionId: null },
+        };
+        function currentWindow() {
+            if (!agentWindows[currentAgent]) {
+                agentWindows[currentAgent] = { messages: [], sessionId: null };
+            }
+            return agentWindows[currentAgent];
+        }
+
+        // 统一 fetch：自动携带当前请求的 signal，避免切换后旧请求继续污染页面
+        function apiFetch(url, options = {}) {
+            const signal = activeAbortController ? activeAbortController.signal : undefined;
+            return fetch(url, { ...options, signal });
+        }
+
+        // Agent 配置
+        const agentConfig = {
+            qa: {
+                name: '知识问答',
+                icon: '💬',
+                badge: 'RAG 检索增强',
+                title: '知识问答 Agent',
+                subtitle: '基于 RAG 检索增强，为你提供精准的知识问答服务',
+                quickActions: [
+                    { title: '📅 年假政策', desc: '了解公司休假制度', msg: '公司年假政策是怎样的？' },
+                    { title: '💰 报销流程', desc: '费用报销操作指南', msg: '如何申请报销？' },
+                    { title: '👋 入职指南', desc: '新员工入职指引', msg: '新员工入职流程是什么？' },
+                    { title: '📊 绩效考核', desc: '绩效评估标准说明', msg: '绩效考核标准是什么？' },
+                ]
+            },
+            exam: {
+                name: '培训考核',
+                icon: '📝',
+                badge: '智能批改 + HitL',
+                title: '培训考核 Agent',
+                subtitle: '三轨并行智能批改，支持人工审核干预',
+                quickActions: [
+                    { title: '✍️ 手动提交试卷', desc: '填写答案后提交批改', msg: '手动提交试卷' },
+                    { title: '📝 一键示例提交', desc: '提交示例答案快速体验', msg: '我想提交一份试卷进行批改' },
+                    { title: '📊 成绩查询', desc: '查看批改结果', msg: '如何查看我的考试成绩？' },
+                    { title: '🔍 错题分析', desc: '薄弱点分析', msg: '帮我分析一下错题' },
+                    { title: '💡 学习建议', desc: '个性化学习方案', msg: '给我一些学习建议' },
+                ]
+            },
+            resume: {
+                name: '招聘初筛',
+                icon: '📋',
+                badge: '六维度并行评分',
+                title: '招聘初筛 Agent',
+                subtitle: '多维度并行评分，快速筛选优质候选人',
+                quickActions: [
+                    { title: '📄 上传简历', desc: '选择 PDF 文件并解析分析', action: 'openResumeUpload' },
+                    { title: '📊 评分维度', desc: '评分标准说明', msg: '简历评分有哪些维度？' },
+                    { title: '🔍 结果解读', desc: '评分报告解读', msg: '如何解读简历评分结果？' },
+                    { title: '💼 岗位匹配', desc: '岗位匹配度分析', msg: '如何判断岗位匹配度？' },
+                ]
+            },
+            interview: {
+                name: 'AI 初面',
+                icon: '🎙️',
+                badge: '五阶段状态机',
+                title: 'AI 初面 Agent',
+                subtitle: '五阶段模拟面试，自动生成能力评估报告',
+                quickActions: [
+                    { title: '🚀 开始面试', desc: '开启模拟面试', msg: '开始一场模拟面试' },
+                    { title: '📋 面试流程', desc: '面试环节说明', msg: '面试有哪些环节？' },
+                    { title: '📈 能力评估', desc: '评估维度说明', msg: '能力评估包含哪些维度？' },
+                    { title: '💡 面试技巧', desc: '面试准备建议', msg: '有什么面试技巧？' },
+                ]
+            }
+        };
+
+        // ========== 初始化 ==========
+        function init() {
+            // 只有整页刷新才重置；切换 Agent 时由 agentWindows 保留各自对话
+            try { localStorage.removeItem('agent-demo-session'); } catch (e) {}
+            currentAgent = 'qa';
+            currentSessionId = null;
+            messages = [];
+            Object.keys(agentWindows).forEach(k => {
+                agentWindows[k].messages = [];
+                agentWindows[k].sessionId = null;
+            });
+            renderCurrentAgent();
+        }
+
+        // ========== Agent 切换 ==========
+        function switchAgent(agent) {
+            if (!agentConfig[agent] || agent === currentAgent) return;
+
+            // 主动中止在途请求：任何情况下切换都必须立即生效，不能被 loading 状态锁死
+            if (activeAbortController) {
+                try { activeAbortController.abort(); } catch (e) {}
+                activeAbortController = null;
+            }
+            isLoading = false;
+            updateSendButton();
+
+            // 暂存当前窗口，再恢复目标窗口（不再清空聊天区）
+            saveSession();
+            currentAgent = agent;
+            const win = currentWindow();
+            messages = win.messages || [];
+            currentSessionId = win.sessionId || null;
+            updateAgentUI();
+            renderCurrentAgent();
+        }
+
+        function quickActionOnClick(action) {
+            return action.action ? `${action.action}()` : `sendQuickMessage('${action.msg}')`;
+        }
+
+        function renderQuickActions() {
+            const config = agentConfig[currentAgent];
+            const quickActionsEl = document.getElementById('quickActions');
+            if (!quickActionsEl) return;
+            quickActionsEl.innerHTML = config.quickActions.map(action => `
+                <div class="quick-action-card" onclick="${quickActionOnClick(action)}">
+                    <div class="quick-action-title">${action.title}</div>
+                    <div class="quick-action-desc">${action.desc}</div>
+                </div>
+            `).join('');
+        }
+
+        function updateAgentUI() {
+            document.querySelectorAll('.agent-item').forEach(item => {
+                item.classList.toggle('active', item.dataset.agent === currentAgent);
+            });
+            const config = agentConfig[currentAgent];
+            const setText = (id, text) => {
+                const el = document.getElementById(id);
+                if (el) el.textContent = text;
+            };
+            setText('chatTitle', config.name);
+            setText('chatBadge', config.badge);
+            setText('welcomeIcon', config.icon);
+            setText('welcomeTitle', config.title);
+            setText('welcomeSubtitle', config.subtitle);
+            renderQuickActions();
+        }
+
+        function showToast(text) {
+            let toast = document.getElementById('agentToast');
+            if (!toast) {
+                toast = document.createElement('div');
+                toast.id = 'agentToast';
+                toast.style.cssText = 'position:fixed;top:70px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.75);color:#fff;padding:8px 14px;border-radius:6px;font-size:13px;z-index:9999;opacity:0;transition:opacity .2s;pointer-events:none;';
+                document.body.appendChild(toast);
+            }
+            toast.textContent = text;
+            toast.style.opacity = '1';
+            clearTimeout(toast._timer);
+            toast._timer = setTimeout(() => { toast.style.opacity = '0'; }, 1400);
+        }
+
+        // ========== 消息发送 ==========
+        function sendQuickMessage(text) {
+            document.getElementById('chatInput').value = text;
+            sendMessage();
+        }
+
+        function handleKeydown(e) {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendMessage();
+            }
+        }
+
+        function autoResize(textarea) {
+            textarea.style.height = 'auto';
+            textarea.style.height = Math.min(textarea.scrollHeight, 200) + 'px';
+        }
+
+        async function sendMessage() {
+            const input = document.getElementById('chatInput');
+            const query = input.value.trim();
+
+            if (!query || isLoading) return;
+
+            hideWelcome();
+            addMessage('user', query);
+            input.value = '';
+            input.style.height = 'auto';
+            isLoading = true;
+            updateSendButton();
+
+            // 记录本次请求所属 Agent，切换后旧请求不得再写页面
+            const requestAgent = currentAgent;
+            const controller = new AbortController();
+            activeAbortController = controller;
+
+            // 添加 loading 消息
+            const loadingId = addLoadingMessage();
+
+            try {
+                const tenantId = document.getElementById('tenantSelect').value;
+
+                if (currentAgent === 'qa') {
+                    await streamQA(query, tenantId, loadingId);
+                } else if (currentAgent === 'exam') {
+                    await handleExam(query, tenantId, loadingId);
+                } else if (currentAgent === 'resume') {
+                    await handleResume(query, tenantId, loadingId);
+                } else if (currentAgent === 'interview') {
+                    await handleInterview(query, tenantId, loadingId);
+                } else {
+                    // 其他 Agent 暂时用 mock 响应
+                    await mockResponse(query, loadingId);
+                }
+            } catch (error) {
+                // 切换 Agent 导致的中止属于正常情况，不写错误提示
+                if (error && error.name === 'AbortError') return;
+                if (requestAgent !== currentAgent) return;
+                updateLoadingMessage(loadingId, '❌ 出错了：' + error.message);
+            } finally {
+                if (activeAbortController === controller) {
+                    activeAbortController = null;
+                    isLoading = false;
+                    updateSendButton();
+                    saveSession();
+                }
+            }
+        }
+
+        // ========== 流式问答（SSE） ==========
+        async function streamQA(query, tenantId, loadingId) {
+            const response = await apiFetch('/api/v1/qa/chat/stream', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    query: query,
+                    session_id: currentSessionId,
+                    tenant_id: tenantId,
+                    enable_web_search: enableWebSearch,
+                })
+            });
+
+            if (!response.ok) {
+                throw new Error('请求失败：' + response.status);
+            }
+
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = '';
+            let fullAnswer = '';
+            let sources = [];
+            let eventType = '';
+
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+
+                buffer += decoder.decode(value, { stream: true });
+                const lines = buffer.split('\n');
+                buffer = lines.pop();
+
+                for (const line of lines) {
+                    if (line.startsWith('event: ')) {
+                        eventType = line.slice(7);
+                    } else if (line.startsWith('data: ')) {
+                        const dataStr = line.slice(6);
+                        if (!dataStr) continue;
+
+                        try {
+                            const data = JSON.parse(dataStr);
+
+                            if (eventType === 'start') {
+                                currentSessionId = data.session_id;
+                            } else if (eventType === 'delta') {
+                                fullAnswer += data.content || '';
+                                updateLoadingMessage(loadingId, fullAnswer);
+                            } else if (eventType === 'end') {
+                                sources = data.sources || [];
+                                // 流式已经显示在 loading 消息里了，直接把它转正并加入 messages
+                                replaceLoadingWithAnswer(loadingId, fullAnswer, sources);
+                            } else if (eventType === 'error') {
+                                throw new Error(data.message || '服务异常');
+                            }
+                        } catch (e) {
+                            // 忽略解析错误
+                        }
+                        eventType = '';
+                    }
+                }
+            }
+
+            // 如果流结束但没收到 end 事件
+            if (fullAnswer && !document.getElementById('msg-' + loadingId + '-done')) {
+                replaceLoadingWithAnswer(loadingId, fullAnswer, sources);
+            }
+        }
+
+        // ========== Mock 响应 ==========
+        async function mockResponse(query, loadingId) {
+            const responses = {
+                exam: '培训考核 Agent 支持三轨并行批改（客观题自动判分、主观题智能评分、实操题要点核查），并提供人机协作审核功能。\n\n目前这是演示版本，完整功能需要后端服务支持。',
+                resume: '招聘初筛 Agent 支持六维度并行评分（基本信息、工作经历、项目经验、技能匹配、教育背景、综合评估），采用 Fan-out 模式并行处理，效率提升约 60%。\n\n目前这是演示版本，完整功能需要后端服务支持。',
+                interview: 'AI 初面 Agent 基于五阶段状态机设计，包括：开场破冰、简历深挖、技术考察、软素质评估、总结反馈。每个阶段双轨评估（Think + Tool），最终生成能力评估报告。\n\n目前这是演示版本，完整功能需要后端服务支持。',
+            };
+
+            // 模拟流式输出
+            const answer = responses[currentAgent] || '这是一个模拟回答。';
+            let current = '';
+
+            for (const char of answer) {
+                current += char;
+                updateLoadingMessage(loadingId, current);
+                await sleep(20);
+            }
+
+            replaceLoadingWithAnswer(loadingId, answer, []);
+            messages.push({ role: 'assistant', content: answer, sources: [], timestamp: new Date().toISOString() });
+        }
+
+        function sleep(ms) {
+            return new Promise(resolve => setTimeout(resolve, ms));
+        }
+
+        // ========== 培训考核 Agent ==========
+        let examState = { currentExamId: null, manualStartedAt: null };
+
+        // 手动提交用的示例试卷：Python 与 AI 应用开发基础，满分 100 分
+        const MANUAL_EXAM_PAPER = {
+            exam_code: 'EXAM-PY-AI-001',
+            title: 'Python 与 AI 应用开发基础（示例试卷）',
+            user_id: 'demo_user',
+            questions: [
+                {
+                    id: 'q1', type: 'single_choice', label: '单选题', score: 10,
+                    content: 'Python 中用于声明异步函数的关键字是？',
+                    options: [['A', 'sync'], ['B', 'async'], ['C', 'await'], ['D', 'thread']],
+                    answer: 'B', correct_answer: 'B'
+                },
+                {
+                    id: 'q2', type: 'multiple_choice', label: '多选题', score: 15,
+                    content: '以下哪些是 Python 的内置可变容器类型？',
+                    options: [['A', 'list'], ['B', 'tuple'], ['C', 'dict'], ['D', 'set']],
+                    answer: ['A', 'C', 'D'], correct_answer: ['A', 'C', 'D']
+                },
+                {
+                    id: 'q3', type: 'judge', label: '判断题', score: 10,
+                    content: 'RAG（检索增强生成）可以通过引入外部知识库降低大模型幻觉。',
+                    options: [['正确', '正确'], ['错误', '错误']],
+                    answer: '正确', correct_answer: '正确'
+                },
+                {
+                    id: 'q4', type: 'essay', label: '简答题', score: 20,
+                    content: '简述 RAG 的基本流程，并说明它在企业问答系统中的价值。',
+                    correct_answer: 'RAG 流程：1. 将文档切分并向量化后存入向量库；2. 用户问题同样向量化，检索相似片段；3. 将检索片段与问题拼接成增强提示词；4. 大模型基于上下文生成答案。价值：知识可独立更新、答案可溯源、显著降低幻觉，适合企业知识问答。',
+                    scoring_points: [
+                        { point_id: 'p1', point_desc: '文档切分、向量化与入库', point_score: 5 },
+                        { point_id: 'p2', point_desc: '问题向量化并检索相似片段', point_score: 5 },
+                        { point_id: 'p3', point_desc: '检索结果与问题拼接为增强提示词', point_score: 5 },
+                        { point_id: 'p4', point_desc: '大模型基于上下文生成答案', point_score: 3 },
+                        { point_id: 'p5', point_desc: '价值：知识可更新、可溯源、降低幻觉', point_score: 2 }
+                    ]
+                },
+                {
+                    id: 'q5', type: 'essay', label: '简答题', score: 25,
+                    content: '在 LangGraph 中，StateGraph、节点、边和 checkpointer 分别起什么作用？',
+                    correct_answer: 'StateGraph 定义共享状态与图的入口出口；节点封装具体业务步骤或 LLM 调用；边决定节点之间的流转与条件分支；checkpointer 持久化状态，支持中断恢复、多轮对话与人工审核。四者组合可实现复杂 Agent 工作流与 HitL 流程。',
+                    scoring_points: [
+                        { point_id: 'p1', point_desc: 'StateGraph 定义共享状态与入口出口', point_score: 5 },
+                        { point_id: 'p2', point_desc: '节点封装业务步骤或 LLM 调用', point_score: 5 },
+                        { point_id: 'p3', point_desc: '边决定流转与条件分支', point_score: 5 },
+                        { point_id: 'p4', point_desc: 'checkpointer 持久化状态并支持中断恢复', point_score: 5 },
+                        { point_id: 'p5', point_desc: '组合实现复杂工作流与人工介入', point_score: 5 }
+                    ]
+                },
+                {
+                    id: 'q6', type: 'single_choice', label: '单选题', score: 20,
+                    content: 'LangGraph 中用于暂停图执行、等待人工输入的机制是？',
+                    options: [['A', 'interrupt / interrupt_after'], ['B', 'sleep'], ['C', 'retry'], ['D', 'cache']],
+                    answer: 'A', correct_answer: 'A'
+                }
+            ]
+        };
+
+        function renderExamResultHtml(r) {
+            return `
+                <div style="padding: 12px; background: #f0f9ff; border-radius: 8px; border-left: 3px solid #3b82f6;">
+                    <div style="font-weight: 600; margin-bottom: 8px;">✅ 批改完成</div>
+                    <div style="font-size: 14px; color: #666; margin-bottom: 8px;">试卷：${r.exam_code} | 用时：${Math.floor(r.duration / 60)}分${r.duration % 60}秒</div>
+                    <div style="font-size: 24px; font-weight: 700; color: #3b82f6; margin: 10px 0;">
+                        ${Number(r.total_score).toFixed(1)} <span style="font-size: 14px; color: #999; font-weight: 400;">/ ${r.max_score} 分</span>
+                    </div>
+                    <div style="font-size: 13px; color: #666; margin-bottom: 12px;">
+                        正确率：${r.total_count > 0 ? Math.round(r.correct_count / r.total_count * 100) : 0}%（${r.correct_count}/${r.total_count} 题）
+                    </div>
+                </div>
+                <div style="margin-top: 12px;">
+                    <div style="font-weight: 600; margin-bottom: 8px;">📝 AI 评语</div>
+                    <div style="font-size: 14px; line-height: 1.6; color: #444;">${r.ai_feedback || '暂无评语'}</div>
+                </div>
+                <div style="margin-top: 12px; padding: 10px; background: #fffbeb; border-radius: 6px; font-size: 13px;">
+                    💡 <strong>待人工审核</strong>：当前状态为「已批改」，等待人工审核。可调用审核接口通过/修改/驳回。
+                </div>
+            `;
+        }
+
+        function formatExamValue(value) {
+            if (value === null || value === undefined || value === '') return '未作答';
+            if (Array.isArray(value)) return value.join('、');
+            if (typeof value === 'object') return JSON.stringify(value);
+            return String(value);
+        }
+
+        async function ensureExamResult(tenantId) {
+            if (!examState.currentExamId) return null;
+            if (examState.lastResult && examState.lastResult.exam_id === examState.currentExamId) {
+                return examState.lastResult;
+            }
+            const res = await apiFetch(`/api/v1/exam/${examState.currentExamId}?tenant_id=${tenantId}`);
+            const data = await res.json();
+            if (data.code !== 0 || !data.data) throw new Error(data.message || '成绩查询失败');
+            examState.lastResult = data.data;
+            return data.data;
+        }
+
+        function renderWrongAnalysisHtml(result) {
+            const results = result.results || [];
+            const total = Number(result.total_score || 0);
+            const max = Number(result.max_score || 0);
+            const rate = max > 0 ? Math.round(total / max * 100) : 0;
+            const typeNames = {
+                single_choice: '单选题', multiple_choice: '多选题', true_false: '判断题',
+                essay: '简答题', practical: '实操题'
+            };
+            const wrong = results.filter(x => !x.is_correct || Number(x.score) < Number(x.max_score));
+            let body = '';
+            if (!wrong.length) {
+                body = `<div style="padding:12px;background:#f0fdf4;border-radius:8px;color:#166534;font-size:14px;">✅ 本次试卷全部答对，没有错题。继续保持！</div>`;
+            } else {
+                body = wrong.map((x, i) => `
+                    <div style="padding:12px;margin-bottom:10px;background:#fff;border:1px solid #fecaca;border-left:3px solid #ef4444;border-radius:8px;">
+                        <div style="font-size:12px;color:#999;margin-bottom:6px;">错题 ${i + 1} · ${typeNames[x.question_type] || x.question_type} · ${x.score}/${x.max_score} 分</div>
+                        <div style="font-size:13px;line-height:1.7;">
+                            <div>你的答案：<strong>${formatExamValue(x.user_answer)}</strong></div>
+                            <div>正确答案：<strong style="color:#16a34a;">${formatExamValue(x.correct_answer)}</strong></div>
+                            ${x.feedback ? `<div style="margin-top:4px;color:#666;">💬 ${x.feedback}</div>` : ''}
+                        </div>
+                    </div>
+                `).join('');
+            }
+            return `
+                <div style="padding:12px;background:#fef2f2;border-radius:8px;border-left:3px solid #ef4444;">
+                    <div style="font-weight:700;margin-bottom:6px;">📉 错题分析</div>
+                    <div style="font-size:13px;color:#666;">试卷：${result.exam_code} · 得分 ${total.toFixed(1)}/${max} · 正确率 ${rate}% · 错题 ${wrong.length} 题</div>
+                </div>
+                <div style="margin-top:12px;">${body}</div>
+                <div style="margin-top:12px;padding:10px;background:#fffbeb;border-radius:6px;font-size:13px;line-height:1.6;">
+                    📌 <strong>薄弱点提示：</strong>${result.ai_feedback || '暂无明显薄弱点'}
+                </div>
+            `;
+        }
+
+        function renderStudySuggestionsHtml(result) {
+            const results = result.results || [];
+            const total = Number(result.total_score || 0);
+            const max = Number(result.max_score || 0);
+            const rate = max > 0 ? Math.round(total / max * 100) : 0;
+            const wrong = results.filter(x => !x.is_correct || Number(x.score) < Number(x.max_score));
+            const objectiveWrong = wrong.filter(x => ['single_choice', 'multiple_choice', 'true_false'].includes(x.question_type));
+            const subjectiveWrong = wrong.filter(x => ['essay', 'practical'].includes(x.question_type));
+            const suggestions = [];
+            if (objectiveWrong.length) {
+                suggestions.push(`客观题失分 ${objectiveWrong.length} 题：先核对题意与选项，尤其注意多选题漏选、判断题概念混淆，建议把对应知识点重新过一遍。`);
+            } else {
+                suggestions.push('客观题掌握较好：保持现有节奏，可做少量综合题巩固，避免知识点碎片化。');
+            }
+            if (subjectiveWrong.length) {
+                suggestions.push(`主观题失分 ${subjectiveWrong.length} 题：对照参考答案拆解得分点，答题时按「结论 → 依据 → 影响/价值」分层表述，尽量覆盖关键词。`);
+            } else {
+                suggestions.push('主观题作答完整：可进一步训练表达精炼度，用更短篇幅覆盖更多得分点。');
+            }
+            suggestions.push(result.ai_feedback && !result.ai_feedback.includes('暂无')
+                ? `结合批改评语：${result.ai_feedback}`
+                : '当前未发现明显薄弱知识点，建议以综合应用题继续提升。');
+            suggestions.push(rate >= 80
+                ? '复习节奏：保持每周一次模拟练习，重点复盘本次错题，避免同类失分。'
+                : '复习节奏：先在本周内完成错题复盘，3 天后重做同类题，1 周后再做一次完整试卷检验效果。');
+            return `
+                <div style="padding:12px;background:#eff6ff;border-radius:8px;border-left:3px solid #3b82f6;">
+                    <div style="font-weight:700;margin-bottom:6px;">💡 个性化学习建议</div>
+                    <div style="font-size:13px;color:#666;">基于本次成绩 ${total.toFixed(1)}/${max}（正确率 ${rate}%）生成</div>
+                </div>
+                <div style="margin-top:12px;">
+                    ${suggestions.map((s, i) => `
+                        <div style="display:flex;gap:10px;margin-bottom:10px;font-size:13px;line-height:1.7;">
+                            <span style="flex:none;width:22px;height:22px;border-radius:50%;background:#3b82f6;color:#fff;text-align:center;line-height:22px;font-size:12px;">${i + 1}</span>
+                            <span>${s}</span>
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+        }
+
+        async function typeExamAnswer(loadingId, answer) {
+            let current = '';
+            for (const char of answer) {
+                current += char;
+                updateLoadingMessage(loadingId, current);
+                await sleep(5);
+            }
+            replaceLoadingWithAnswer(loadingId, answer, []);
+        }
+
+        function showManualExamForm(tenantId, loadingId) {
+            examState.manualStartedAt = Date.now();
+            const paper = MANUAL_EXAM_PAPER;
+            const total = paper.questions.reduce((sum, q) => sum + q.score, 0);
+            const questionsHtml = paper.questions.map((q, i) => {
+                let inputHtml = '';
+                if (q.type === 'single_choice' || q.type === 'judge') {
+                    inputHtml = q.options.map(([value, label]) =>
+                        `<label style="display:inline-flex;align-items:center;gap:6px;margin:4px 14px 4px 0;font-size:13px;"><input type="radio" name="${q.id}" value="${value}"> ${label}</label>`
+                    ).join('');
+                } else if (q.type === 'multiple_choice') {
+                    inputHtml = q.options.map(([value, label]) =>
+                        `<label style="display:inline-flex;align-items:center;gap:6px;margin:4px 14px 4px 0;font-size:13px;"><input type="checkbox" name="${q.id}" value="${value}"> ${label}</label>`
+                    ).join('');
+                } else {
+                    inputHtml = `<textarea id="answer_${q.id}" rows="3" placeholder="请输入你的答案" style="width:100%;box-sizing:border-box;margin-top:8px;padding:8px;border:1px solid #d1d5db;border-radius:6px;font-size:13px;resize:vertical;"></textarea>`;
+                }
+                return `
+                    <div style="padding:12px;margin-bottom:10px;background:#fff;border:1px solid #e5e7eb;border-radius:8px;">
+                        <div style="font-size:12px;color:#999;margin-bottom:6px;">第 ${i + 1} 题 · ${q.label} · ${q.score} 分</div>
+                        <div style="font-size:14px;line-height:1.6;font-weight:600;">${q.content}</div>
+                        <div style="margin-top:8px;">${inputHtml}</div>
+                    </div>
+                `;
+            }).join('');
+
+            const html = `
+                <div id="manualExamForm" style="padding:14px;background:#f8fafc;border-radius:10px;border:1px solid #e2e8f0;">
+                    <div style="font-weight:700;font-size:15px;margin-bottom:4px;">📝 ${paper.title}</div>
+                    <div style="font-size:12px;color:#666;margin-bottom:12px;">试卷编号：${paper.exam_code} · 共 ${paper.questions.length} 题 · 满分 ${total} 分 · 答案填写后手动提交</div>
+                    ${questionsHtml}
+                    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">
+                        <button onclick="submitManualExam(&quot;${tenantId}&quot;)" style="padding:9px 18px;background:#3b82f6;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:14px;">提交试卷并批改</button>
+                        <button onclick="fillManualExampleAnswers()" style="padding:9px 18px;background:#fff;color:#3b82f6;border:1px solid #3b82f6;border-radius:6px;cursor:pointer;font-size:14px;">填入示例答案</button>
+                    </div>
+                </div>
+            `;
+            replaceLoadingWithAnswer(loadingId, html, [], true);
+        }
+
+        function fillManualExampleAnswers() {
+            MANUAL_EXAM_PAPER.questions.forEach(q => {
+                if (q.type === 'essay') {
+                    const el = document.getElementById('answer_' + q.id);
+                    if (el) el.value = q.correct_answer;
+                } else {
+                    const values = Array.isArray(q.answer) ? q.answer : [q.answer];
+                    values.forEach(value => {
+                        const el = document.querySelector(`#manualExamForm input[name="${q.id}"][value="${value}"]`);
+                        if (el) el.checked = true;
+                    });
+                }
+            });
+        }
+
+        async function submitManualExam(tenantId) {
+            if (isLoading) return;
+            isLoading = true;
+            updateSendButton();
+            const loadingId = addLoadingMessage();
+            updateLoadingMessage(loadingId, '📝 正在提交试卷并启动 AI 批改...');
+            try {
+                const answers = MANUAL_EXAM_PAPER.questions.map(q => {
+                    let userAnswer = '';
+                    if (q.type === 'multiple_choice') {
+                        userAnswer = Array.from(document.querySelectorAll(`#manualExamForm input[name="${q.id}"]:checked`)).map(el => el.value);
+                    } else if (q.type === 'essay') {
+                        userAnswer = (document.getElementById('answer_' + q.id)?.value || '').trim();
+                    } else {
+                        userAnswer = document.querySelector(`#manualExamForm input[name="${q.id}"]:checked`)?.value || '';
+                    }
+                    return {
+                        question_id: q.id,
+                        question_type: q.type,
+                        question: q.content,
+                        user_answer: userAnswer,
+                        correct_answer: q.correct_answer,
+                        max_score: q.score,
+                        options: q.options ? q.options.map(([, label]) => label) : [],
+                        scoring_points: q.scoring_points || []
+                    };
+                });
+                const duration = Math.max(1, Math.floor((Date.now() - (examState.manualStartedAt || Date.now())) / 1000));
+                const res = await apiFetch('/api/v1/exam/submit', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        exam_code: MANUAL_EXAM_PAPER.exam_code,
+                        user_id: MANUAL_EXAM_PAPER.user_id,
+                        tenant_id: tenantId,
+                        duration,
+                        answers
+                    })
+                });
+                const data = await res.json();
+                if (data.code !== 0 || !data.data) throw new Error(data.message || '提交失败');
+                examState.currentExamId = data.data.exam_id;
+
+                await sleep(800);
+                const res2 = await apiFetch(`/api/v1/exam/${data.data.exam_id}?tenant_id=${tenantId}`);
+                const data2 = await res2.json();
+                if (data2.code !== 0 || !data2.data) throw new Error(data2.message || '查询成绩失败');
+                examState.lastResult = data2.data;
+
+                const formIndex = messages.findIndex(m => m.isHtml && m.content.includes('id="manualExamForm"'));
+                if (formIndex >= 0) {
+                    messages[formIndex].content = '<div style="padding:10px;background:#f0fdf4;border-radius:8px;color:#166534;font-size:13px;">✅ 手动试卷已提交，批改结果见下方。</div>';
+                }
+                replaceLoadingWithAnswer(loadingId, renderExamResultHtml(data2.data), [], true);
+                renderMessages();
+            } catch (e) {
+                updateLoadingMessage(loadingId, '❌ 批改失败：' + e.message);
+            } finally {
+                isLoading = false;
+                updateSendButton();
+            }
+        }
+
+        async function handleExam(query, tenantId, loadingId) {
+            // 手动提交试卷：展示可填写的示例试卷，不直接提交
+            if (query.includes('手动') && query.includes('提交')) {
+                showManualExamForm(tenantId, loadingId);
+                return;
+            }
+            // 如果用户说"提交试卷"或类似，显示示例试卷提交表单
+            if (query.includes('提交') || query.includes('试卷') || query.includes('考试') || query.includes('批改')) {
+                const sampleExam = {
+                    exam_code: 'EXAM-DEMO-001',
+                    user_id: 'demo_user',
+                    tenant_id: tenantId,
+                    duration: 1800,
+                    answers: [
+                        { question_id: 'q1', question_type: 'single_choice', question: 'Python 中哪个关键字用于定义函数？', user_answer: 'B', correct_answer: 'B', max_score: 10, options: ['func', 'def', 'function', 'define'] },
+                        { question_id: 'q2', question_type: 'single_choice', question: '以下哪个不是 Python 的数据类型？', user_answer: 'C', correct_answer: 'C', max_score: 10, options: ['list', 'dict', 'array', 'tuple'] },
+                        { question_id: 'q3', question_type: 'multiple_choice', question: '以下哪些是 Python 的内置数据结构？', user_answer: ['A', 'B'], correct_answer: ['A', 'B', 'D'], max_score: 15 },
+                        { question_id: 'q4', question_type: 'true_false', question: 'Python 是一门强类型语言。', user_answer: '正确', correct_answer: '正确', max_score: 10 },
+                        { question_id: 'q5', question_type: 'essay', question: '请简述 Python 中 GIL 的作用及其对多线程的影响。', user_answer: 'GIL 是全局解释器锁，保证同一时刻只有一个线程执行 Python 字节码。这使得 Python 多线程无法真正利用多核 CPU，CPU 密集型任务用多线程不会提速，但 IO 密集型任务仍然受益。', correct_answer: 'GIL（全局解释器锁）是 Python 解释器中的互斥锁，确保同一时刻只有一个线程执行 Python 字节码。GIL 的存在使得 Python 多线程无法真正实现并行计算，CPU密集型任务使用多线程不会提升性能。但对于IO密集型任务（如网络请求、文件读写），多线程仍然有效，因为线程在等待IO时会释放GIL。', max_score: 25 },
+                        { question_id: 'q6', question_type: 'essay', question: '什么是装饰器？请举例说明其应用场景。', user_answer: '装饰器是一种设计模式，用于在不修改原函数代码的情况下扩展函数功能。应用场景包括日志记录、性能统计、权限校验、缓存等。', correct_answer: '装饰器是 Python 中用于修改或增强函数/类行为的设计模式，本质上是一个接收函数作为参数并返回新函数的高阶函数。应用场景：1. 日志记录 2. 性能监控/计时 3. 权限校验 4. 缓存（如lru_cache）5. 参数校验 6. 重试机制等。', max_score: 30 },
+                    ]
+                };
+
+                updateLoadingMessage(loadingId, '📝 正在提交试卷并启动 AI 批改...\n\n（使用示例试卷进行演示）');
+                await sleep(500);
+
+                try {
+                    const res = await apiFetch('/api/v1/exam/submit', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(sampleExam)
+                    });
+                    const data = await res.json();
+
+                    if (data.code === 0 && data.data) {
+                        examState.currentExamId = data.data.exam_id;
+                        // 立即查询结果（因为同步批改）
+                        await sleep(1000);
+                        const res2 = await apiFetch(`/api/v1/exam/${data.data.exam_id}?tenant_id=${tenantId}`);
+                        const data2 = await res2.json();
+
+                        if (data2.code === 0 && data2.data) {
+                            examState.lastResult = data2.data;
+                            replaceLoadingWithAnswer(loadingId, renderExamResultHtml(data2.data), [], true);
+                            return;
+                        }
+                    }
+                    throw new Error('提交失败');
+                } catch (e) {
+                    updateLoadingMessage(loadingId, '❌ 批改失败：' + e.message);
+                    return;
+                }
+            }
+
+            // 错题分析：依赖当前会话已提交的试卷
+            if (/错题|薄弱点|失分|分析一下/.test(query) && !query.includes('提交')) {
+                if (!examState.currentExamId) {
+                    await typeExamAnswer(loadingId, '⚠️ 当前会话还没有提交试卷，暂时无法生成错题分析。\n\n请先点击「✍️ 手动提交试卷」填写答案并提交，或使用「📝 一键示例提交」快速体验；提交后再来查看错题分析。');
+                    return;
+                }
+                updateLoadingMessage(loadingId, '🔍 正在分析本次答题记录...');
+                try {
+                    const result = await ensureExamResult(tenantId);
+                    replaceLoadingWithAnswer(loadingId, renderWrongAnalysisHtml(result), [], true);
+                } catch (e) {
+                    updateLoadingMessage(loadingId, '❌ 错题分析失败：' + e.message);
+                }
+                return;
+            }
+
+            // 学习建议：依赖当前会话已提交的试卷
+            if (/学习建议|复习建议|复习计划|学习方案/.test(query) && !query.includes('提交')) {
+                if (!examState.currentExamId) {
+                    await typeExamAnswer(loadingId, '⚠️ 当前会话还没有提交试卷，暂时无法生成学习建议。\n\n请先提交试卷，我会根据你的得分、错题和薄弱点生成个性化复习方案。');
+                    return;
+                }
+                updateLoadingMessage(loadingId, '💡 正在生成个性化学习建议...');
+                try {
+                    const result = await ensureExamResult(tenantId);
+                    replaceLoadingWithAnswer(loadingId, renderStudySuggestionsHtml(result), [], true);
+                } catch (e) {
+                    updateLoadingMessage(loadingId, '❌ 学习建议生成失败：' + e.message);
+                }
+                return;
+            }
+
+            // 普通问答，返回说明
+            const answer = '📝 **培训考核 Agent**\n\n支持功能：\n1. 提交试卷 → AI 智能批改（客观题+主观题统一评分）\n2. 错题分析 / 学习建议（基于当前会话已提交试卷）\n3. 人工审核（通过 / 修改分数 / 驳回）\n\n👉 试试说"提交试卷"，我会用一份示例试卷演示完整的批改流程。';
+            let current = '';
+            for (const char of answer) {
+                current += char;
+                updateLoadingMessage(loadingId, current);
+                await sleep(10);
+            }
+            replaceLoadingWithAnswer(loadingId, answer, []);
+        }
+
+        // ========== 招聘初筛 Agent ==========
+        let resumeState = { currentResumeId: null };
+
+        // 说明类问题直接返回固定答案，不触发简历分析
+        const RESUME_FIXED_ANSWERS = [
+            {
+                match: q => /评分维度|评分有哪些维度|六维度|维度.*评分/.test(q),
+                answer: `📊 **简历评分维度说明**
+
+初筛报告从六个维度加权评分，满分 100 分：
+
+1. **岗位匹配度**（30%）：工作经历、项目经验、技能栈与目标岗位的契合程度。
+2. **项目深度**（25%）：项目描述是否有量化数据、技术选型理由、个人贡献与难点解决。
+3. **技能深度**（20%）：核心技术掌握深度、技能描述层次感与岗位要求匹配度。
+4. **表达规范性**（10%）：动词开头、逻辑清晰、格式统一、无错别字。
+5. **学历背景**（10%）：学历层次、学校背景、专业与岗位的匹配程度。
+6. **职业稳定性**（5%）：工作经历连续性、任职时长与职业发展路径清晰度。
+
+综合得分 = 各维度分数 × 权重之和，60 分以上通过初筛。`
+            },
+            {
+                match: q => /结果解读|解读.*结果|评分报告|报告.*解读|如何解读/.test(q),
+                answer: `🔍 **简历评审结果解读**
+
+分析报告分为四部分：
+
+1. **分析完成卡片**：候选人姓名、当前职位、工作年限。
+   - 字段说明：当前显示的是简历解析出的候选信息，若原始简历未提供则显示「-」。
+2. **六维度评分**：每个维度给出 0–100 分，并按 30%/25%/20%/10%/10%/5% 加权得到综合分。
+   - 分数 ≥80 为优秀（绿色）、60–79 为合格（黄色）、<60 为待提升（红色）。
+3. **岗位匹配分析**：综合分、匹配等级、综合评语，以及优势与不足清单。
+4. **改进建议**：结合低分维度给出可执行的优化方向。
+
+👉 还没有分析结果时，先点击「📄 上传简历」或输入「分析一份简历」。`
+            },
+            {
+                match: q => /岗位匹配|匹配度|匹配分析/.test(q),
+                answer: `🎯 **岗位匹配度说明**
+
+岗位匹配分由六维度加权得出，重点参考岗位匹配度（30%）、项目深度（25%）和技能深度（20%）。
+
+匹配等级参考：
+- **85 分以上**：优秀，建议优先进入面试
+- **70–84 分**：良好，建议进入面试
+- **55–69 分**：一般，可结合岗位紧急度决定
+- **55 分以下**：较差，建议暂不推进
+
+报告中的「优势 / 不足」来自各维度问题的汇总，可据此判断候选人与岗位的差距。`
+            }
+        ];
+
+        function renderResumeResultHtml(r) {
+            const jm = r.job_match || {};
+            const ds = r.dimension_scores || [];
+            const dimHtml = ds.map(d => {
+                const pct = Math.min(100, Math.max(0, d.score || 0));
+                const color = pct >= 80 ? '#22c55e' : pct >= 60 ? '#f59e0b' : '#ef4444';
+                return `
+                    <div style="margin-bottom: 10px;">
+                        <div style="display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px;">
+                            <span>${d.dimension}</span>
+                            <span style="font-weight: 600; color: ${color};">${d.score}分</span>
+                        </div>
+                        <div style="height: 6px; background: #eee; border-radius: 3px;">
+                            <div style="height: 100%; width: ${pct}%; background: ${color}; border-radius: 3px;"></div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            const edu = r.education || [];
+            const works = r.work_experience || [];
+            const projects = r.projects || [];
+            const skills = r.skills || [];
+            let structHtml = '';
+            if (edu.length || works.length || projects.length || skills.length) {
+                const workHtml = works.length ? `
+                    <div style="margin-bottom:8px;font-size:13px;line-height:1.7;"><strong>工作经历（${works.length}）</strong>
+                        ${works.slice(0, 3).map(w => `<div>· ${w.company || ''}${w.position ? ' · ' + w.position : ''}${w.duration ? ' · ' + w.duration : ''}${w.description ? `<div style="color:#666;">　${w.description.slice(0, 80)}</div>` : ''}</div>`).join('')}
+                    </div>` : '';
+                const projectHtml = projects.length ? `
+                    <div style="margin-bottom:8px;font-size:13px;line-height:1.7;"><strong>项目经历（${projects.length}）</strong>
+                        ${projects.slice(0, 3).map(p => `<div>· ${p.name || '未命名项目'}${p.role ? ' · ' + p.role : ''}${p.duration ? ' · ' + p.duration : ''}${p.highlights && p.highlights.length ? `<div style="color:#666;">　亮点：${p.highlights.slice(0, 2).join('；')}</div>` : ''}</div>`).join('')}
+                    </div>` : '';
+                const eduHtml = edu.length ? `
+                    <div style="margin-bottom:8px;font-size:13px;line-height:1.7;"><strong>教育经历（${edu.length}）</strong>
+                        ${edu.slice(0, 3).map(e => `<div>· ${e.school || ''}${e.degree ? ' · ' + e.degree : ''}${e.major ? ' · ' + e.major : ''}</div>`).join('')}
+                    </div>` : '';
+                const skillHtml = skills.length ? `
+                    <div style="font-size:13px;line-height:1.7;"><strong>技能（${skills.length}）</strong>
+                        <div>${skills.slice(0, 10).map(s => `${s.skill}${s.years ? '（' + s.years + '年）' : ''}`).join('、')}</div>
+                    </div>` : '';
+                structHtml = `
+                    <div style="margin-top:14px;padding:12px;background:#fff;border:1px solid #e5e7eb;border-radius:8px;">
+                        <div style="font-weight:600;margin-bottom:8px;">🧩 结构化抽取</div>
+                        ${workHtml}${projectHtml}${eduHtml}${skillHtml}
+                    </div>`;
+            }
+
+            let html = `
+                <div style="padding: 12px; background: #f0fdf4; border-radius: 8px; border-left: 3px solid #22c55e;">
+                    <div style="font-weight: 600; margin-bottom: 6px;">✅ 分析完成</div>
+                    <div style="font-size: 13px; color: #666;">${r.personal_info?.name || '候选人'} | ${r.personal_info?.current_position || ''} | ${r.personal_info?.years_of_experience || '-'}年经验</div>
+                </div>
+                ${structHtml}
+                <div style="margin-top: 14px;">
+                    <div style="font-weight: 600; margin-bottom: 10px;">📊 六维度评分</div>
+                    ${dimHtml}
+                </div>
+                <div style="margin-top: 14px; padding: 12px; background: #eff6ff; border-radius: 8px;">
+                    <div style="font-weight: 600; margin-bottom: 8px; color: #1d4ed8;">🎯 岗位匹配分析</div>
+                    <div style="font-size: 20px; font-weight: 700; color: #2563eb; margin-bottom: 8px;">
+                        ${jm.match_score || '-'} 分
+                        <span style="font-size: 12px; font-weight: 400; color: #666;"> ${jm.match_level || ''}</span>
+                    </div>
+                    <div style="font-size: 13px; line-height: 1.6;">${r.summary || ''}</div>
+                </div>
+            `;
+            if (jm.strengths && jm.strengths.length) {
+                html += `<div style="margin-top: 12px;"><div style="font-weight: 600; margin-bottom: 6px; font-size: 14px;">💪 优势</div><ul style="margin: 0; padding-left: 20px; font-size: 13px; line-height: 1.7;">${jm.strengths.map(s => `<li>${s}</li>`).join('')}</ul></div>`;
+            }
+            if (jm.weaknesses && jm.weaknesses.length) {
+                html += `<div style="margin-top: 10px;"><div style="font-weight: 600; margin-bottom: 6px; font-size: 14px;">⚠️ 不足</div><ul style="margin: 0; padding-left: 20px; font-size: 13px; line-height: 1.7;">${jm.weaknesses.map(s => `<li>${s}</li>`).join('')}</ul></div>`;
+            }
+            return html;
+        }
+
+        function openResumeUpload() {
+            const input = document.getElementById('resumeFileInput');
+            if (input) input.click();
+        }
+
+        async function handleResumeFileSelected(event) {
+            const file = event.target.files && event.target.files[0];
+            event.target.value = '';
+            if (!file) return;
+            if (currentAgent !== 'resume') switchAgent('resume');
+            if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') {
+                addMessage('assistant', '❌ 仅支持 PDF 格式的简历文件。');
+                return;
+            }
+            if (file.size > 10 * 1024 * 1024) {
+                addMessage('assistant', '❌ 简历文件大小不能超过 10MB。');
+                return;
+            }
+
+            const tenantId = document.getElementById('tenantSelect').value;
+            addMessage('user', `📄 已选择简历：${file.name}`);
+            const loadingId = addLoadingMessage();
+            isLoading = true;
+            updateSendButton();
+
+            try {
+                updateLoadingMessage(loadingId, '📤 正在上传简历...');
+                const form = new FormData();
+                form.append('file', file);
+                form.append('tenant_id', tenantId);
+                const uploadRes = await apiFetch('/api/v1/resume/upload', {
+                    method: 'POST', body: form
+                });
+                const uploadData = await uploadRes.json();
+                if (uploadData.code !== 0 || !uploadData.data) {
+                    throw new Error(uploadData.message || '上传失败');
+                }
+
+                updateLoadingMessage(loadingId, '📄 正在解析 PDF、抽取项目/工作经历并进行六维度分析...');
+                const analyzeRes = await apiFetch('/api/v1/resume/analyze', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        resume_url: uploadData.data.file_url,
+                        tenant_id: tenantId,
+                        job_id: 'job_ai_engineer',
+                        job_description: '岗位：大模型应用开发工程师。要求：3年以上Python开发经验，熟悉LangChain/LangGraph，有RAG或Agent项目经验，了解大模型微调原理优先。'
+                    })
+                });
+                const analyzeData = await analyzeRes.json();
+                if (analyzeData.code !== 0 || !analyzeData.data) {
+                    throw new Error(analyzeData.message || '分析失败');
+                }
+
+                replaceLoadingWithAnswer(loadingId, renderResumeResultHtml(analyzeData.data), [], true);
+                resumeState.currentResumeId = analyzeData.data.resume_id;
+            } catch (e) {
+                updateLoadingMessage(loadingId, '❌ 简历分析失败：' + e.message);
+            } finally {
+                isLoading = false;
+                updateSendButton();
+            }
+        }
+
+        async function handleResume(query, tenantId, loadingId) {
+            // 固定说明类问题：不启动简历分析
+            const fixedAnswer = RESUME_FIXED_ANSWERS.find(item => item.match(query));
+            if (fixedAnswer) {
+                let current = '';
+                for (const char of fixedAnswer.answer) {
+                    current += char;
+                    updateLoadingMessage(loadingId, current);
+                    await sleep(5);
+                }
+                replaceLoadingWithAnswer(loadingId, fixedAnswer.answer, []);
+                return;
+            }
+
+            // 明确要求分析简历时才启动流程
+            if (/分析.*简历|简历.*分析|上传.*简历|开始.*初筛|初筛.*简历/.test(query)) {
+                const sampleResume = `
+姓名：李明
+电话：139****6688
+邮箱：liming@example.com
+年龄：28
+学历：硕士
+学校：浙江大学
+专业：计算机科学与技术
+工作年限：5年
+
+工作经历：
+1. 字节跳动（2022.03-至今）
+   职位：高级Python开发工程师
+   负责内容推荐系统后端开发，带领3人小组完成推荐服务重构。
+   成就：
+   - 主导推荐系统微服务化改造，接口QPS从500提升至2000
+   - 优化排序算法，用户点击率提升15%
+   - 设计实时特征计算平台，特征更新延迟从小时级降至秒级
+
+2. 美团（2019.07-2022.02）
+   职位：Python开发工程师
+   负责外卖商家后台系统开发。
+   成就：
+   - 参与商家数据看板项目，日活商家10万+
+   - 优化数据库查询，核心接口响应时间降低60%
+
+技能：
+- Python：精通（5年）
+- Django/Flask：精通（4年）
+- MySQL/Redis：熟练（4年）
+- 机器学习/推荐算法：熟练（2年）
+- Docker/K8s：熟练（3年）
+- LangChain/LangGraph：掌握（1年）
+                `.trim();
+
+                updateLoadingMessage(loadingId, '📋 正在分析简历...\n\n（使用示例简历进行演示，约 10-20 秒）');
+                await sleep(500);
+
+                try {
+                    const res = await apiFetch('/api/v1/resume/analyze', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            resume_text: sampleResume,
+                            tenant_id: tenantId,
+                            job_id: 'job_ai_engineer',
+                            job_description: '岗位：大模型应用开发工程师。要求：3年以上Python开发经验，熟悉LangChain/LangGraph，有RAG或Agent项目经验，了解大模型微调原理优先。'
+                        })
+                    });
+                    const data = await res.json();
+
+                    if (data.code === 0 && data.data) {
+                        const r = data.data;
+                        replaceLoadingWithAnswer(loadingId, renderResumeResultHtml(r), [], true);
+                        resumeState.currentResumeId = r.resume_id;
+                        return;
+                    }
+                    throw new Error('分析失败');
+                } catch (e) {
+                    updateLoadingMessage(loadingId, '❌ 分析失败：' + e.message);
+                    return;
+                }
+            }
+
+            const answer = '📋 **招聘初筛 Agent**\n\n支持功能：\n1. 简历结构化抽取（个人信息/教育/工作经历/技能）\n2. 六维度并行评分（岗位匹配度/项目深度/技能深度/表达规范性/学历背景/职业稳定性）\n3. 岗位匹配度分析 + 推荐建议\n\n👉 试试说"分析一份简历"，我用一份示例简历演示完整分析流程。';
+            let current = '';
+            for (const char of answer) {
+                current += char;
+                updateLoadingMessage(loadingId, current);
+                await sleep(10);
+            }
+            replaceLoadingWithAnswer(loadingId, answer, []);
+        }
+
+        // ========== AI 初面 Agent ==========
+        let interviewState = { interviewId: null, inProgress: false };
+
+        // 说明类问题直接返回固定答案，避免误触发面试
+        const INTERVIEW_FIXED_ANSWERS = [
+            {
+                match: q => /面试.*(流程|环节|步骤)|有哪些环节/.test(q),
+                answer: `📋 **面试流程说明**
+
+本次 AI 初面采用五阶段状态机，全程约 10 题、15 分钟：
+
+1. **自我介绍（热身）**：1 题，简单介绍你的背景与应聘方向。
+2. **技术考察**：围绕岗位技能提问，并根据你的回答动态追问。
+3. **行为面试（项目）**：结合简历项目，考察实际经历与协作方式。
+4. **情景题**：给出业务场景，考察分析与应变思路。
+5. **收尾反问**：你可以向面试官提问，之后自动生成评估报告。
+
+每答一题都会即时给出分数、亮点与改进建议；全部完成后输出五维度综合报告。
+
+👉 输入「开始一场模拟面试」即可进入流程。`
+            },
+            {
+                match: q => /能力评估|评估维度|评估.*维度|维度.*评估/.test(q),
+                answer: `📊 **能力评估维度说明**
+
+面试报告从五个维度加权评分，满分 100 分：
+
+1. **技术深度**（35%）：专业知识掌握程度与回答准确性。
+2. **项目经验**（25%）：项目复杂度、个人贡献与成果落地。
+3. **表达逻辑**（20%）：回答结构是否清晰、重点是否突出。
+4. **应变能力**（10%）：面对追问和情景题的分析思路。
+5. **整体印象**（10%）：沟通态度、岗位动机与综合匹配度。
+
+综合评级参考：85 分以上 S（强烈推荐）、75–84 分 A（推荐）、60–74 分 B（待定）、60 分以下 C（不推荐）。`
+            },
+            {
+                match: q => /面试技巧|面试准备|准备建议|有什么技巧/.test(q),
+                answer: `💡 **面试准备建议**
+
+1. **自我介绍**：控制在 1 分钟左右，按「背景 → 核心能力 → 与岗位关联」组织。
+2. **技术题**：先给结论，再展开原理与落地细节；不会的题可以说清已知部分和排查思路。
+3. **项目经历**：用 STAR 法则（情境、任务、行动、结果），尽量给出可量化成果，例如 QPS、耗时、转化率的变化。
+4. **行为题**：突出你个人的具体动作与复盘，避免只讲团队做了什么。
+5. **节奏与追问**：回答控制在 2–3 分钟，追问时先确认问题重点再作答。
+6. **反问环节**：可提前准备团队协作方式、技术栈现状、岗位阶段性目标等问题。
+
+👉 准备好了就输入「开始一场模拟面试」。`
+            }
+        ];
+
+        async function handleInterview(query, tenantId, loadingId) {
+            // 固定说明类问题：不启动面试，也不作为回答提交
+            const fixedAnswer = INTERVIEW_FIXED_ANSWERS.find(item => item.match(query));
+            if (fixedAnswer) {
+                let current = '';
+                for (const char of fixedAnswer.answer) {
+                    current += char;
+                    updateLoadingMessage(loadingId, current);
+                    await sleep(5);
+                }
+                replaceLoadingWithAnswer(loadingId, fixedAnswer.answer, []);
+                return;
+            }
+
+            // 开始面试
+            if ((query.includes('开始') || query.includes('面试')) && !interviewState.inProgress) {
+                updateLoadingMessage(loadingId, '🎙️ 正在生成面试题，准备开始...');
+                await sleep(500);
+
+                try {
+                    const res = await apiFetch('/api/v1/interview/start', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            resume_id: 'resume_demo',
+                            job_id: 'job_ai_engineer',
+                            tenant_id: tenantId,
+                            candidate_name: '候选人',
+                            duration: 15,
+                            focus_areas: ['Python开发', '大模型应用', 'RAG经验', '项目能力']
+                        })
+                    });
+                    const data = await res.json();
+
+                    if (data.code === 0 && data.data) {
+                        interviewState.interviewId = data.data.interview_id;
+                        interviewState.inProgress = true;
+                        const q = data.data.first_question;
+
+                        let html = `
+                            <div style="padding: 12px; background: #fdf2f8; border-radius: 8px; border-left: 3px solid #db2777;">
+                                <div style="font-weight: 600; margin-bottom: 6px;">🎙️ 面试开始</div>
+                                <div style="font-size: 13px; color: #666;">
+                                    面试ID：${data.data.interview_id}<br>
+                                    总题数：${data.data.total_questions} 题 | 预计 ${data.data.estimated_duration} 分钟
+                                </div>
+                            </div>
+                            <div style="margin-top: 14px; padding: 14px; background: #f9fafb; border-radius: 8px; border: 1px solid #e5e7eb;">
+                                <div style="font-size: 12px; color: #999; margin-bottom: 6px;">第 ${q.order} 题 / 共 ${data.data.total_questions} 题 · ${q.question_type}</div>
+                                <div style="font-size: 15px; font-weight: 600; line-height: 1.6;">${q.content}</div>
+                                ${q.expected_points && q.expected_points.length ? `<div style="margin-top: 8px; font-size: 12px; color: #6b7280;">💡 考察点：${q.expected_points.join('、')}</div>` : ''}
+                            </div>
+                            <div style="margin-top: 10px; font-size: 13px; color: #6b7280;">
+                                请在下方输入框回答问题，我会对你的回答进行评估并提出下一个问题。
+                            </div>
+                        `;
+
+                        replaceLoadingWithAnswer(loadingId, html, [], true);
+                        return;
+                    }
+                    throw new Error('开始面试失败');
+                } catch (e) {
+                    updateLoadingMessage(loadingId, '❌ ' + e.message);
+                    return;
+                }
+            }
+
+            // 面试进行中，回答问题
+            if (interviewState.inProgress && interviewState.interviewId) {
+                updateLoadingMessage(loadingId, '🤔 正在评估你的回答...');
+
+                try {
+                    const res = await apiFetch(`/api/v1/interview/${interviewState.interviewId}/chat`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            answer: query,
+                            tenant_id: tenantId
+                        })
+                    });
+                    const data = await res.json();
+
+                    if (data.code === 0 && data.data) {
+                        const d = data.data;
+                        const evalData = d.previous_evaluation;
+                        let html = '';
+
+                        // 上一题评估
+                        if (evalData) {
+                            const scoreColor = evalData.score >= 80 ? '#22c55e' : evalData.score >= 60 ? '#f59e0b' : '#ef4444';
+                            html += `
+                                <div style="padding: 12px; background: #f0fdf4; border-radius: 8px; margin-bottom: 12px;">
+                                    <div style="font-weight: 600; margin-bottom: 8px;">📝 上一题评估</div>
+                                    <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 8px;">
+                                        <span style="font-size: 28px; font-weight: 700; color: ${scoreColor};">${evalData.score}</span>
+                                        <span style="font-size: 13px; color: #666;">分</span>
+                                    </div>
+                                    ${evalData.strengths && evalData.strengths.length ? `<div style="font-size: 13px;"><strong style="color: #16a34a;">💪 亮点：</strong>${evalData.strengths.join('；')}</div>` : ''}
+                                    ${evalData.improvements && evalData.improvements.length ? `<div style="font-size: 13px; margin-top: 4px;"><strong style="color: #f59e0b;">💡 改进：</strong>${evalData.improvements.join('；')}</div>` : ''}
+                                </div>
+                            `;
+                        }
+
+                        // 下一题 或 结束
+                        if (d.is_last || !d.current_question) {
+                            // 面试结束，生成报告
+                            html += `<div style="text-align: center; padding: 20px; color: #666;">📊 面试结束，正在生成评估报告...</div>`;
+                            replaceLoadingWithAnswer(loadingId, html, [], true);
+
+                            // 调结束接口
+                            const endRes = await apiFetch(`/api/v1/interview/${interviewState.interviewId}/end`, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ tenant_id: tenantId, reason: 'completed' })
+                            });
+                            const endData = await endRes.json();
+
+                            if (endData.code === 0 && endData.data) {
+                                const report = endData.data;
+                                const ds = report.dimension_scores || [];
+                                let dimHtml = ds.map(d => {
+                                    const pct = Math.min(100, Math.max(0, d.score || 0));
+                                    const color = pct >= 80 ? '#22c55e' : pct >= 60 ? '#f59e0b' : '#ef4444';
+                                    return `<div style="margin-bottom: 8px;"><div style="display: flex; justify-content: space-between; font-size: 13px;"><span>${d.dimension}</span><span style="color: ${color}; font-weight: 600;">${d.score}分</span></div></div>`;
+                                }).join('');
+
+                                html = `
+                                    <div style="padding: 14px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: #fff; border-radius: 10px;">
+                                        <div style="font-weight: 600; font-size: 16px; margin-bottom: 4px;">🎓 面试报告</div>
+                                        <div style="font-size: 13px; opacity: 0.9;">${report.candidate_name} | ${report.duration}分钟</div>
+                                        <div style="font-size: 36px; font-weight: 700; margin-top: 8px;">${report.overall_score}<span style="font-size: 16px; opacity: 0.8;">分</span></div>
+                                        <div style="font-size: 14px; opacity: 0.9;">综合评级：${report.overall_level}</div>
+                                    </div>
+                                    <div style="margin-top: 12px;">
+                                        <div style="font-weight: 600; margin-bottom: 8px;">📊 维度评分</div>
+                                        ${dimHtml}
+                                    </div>
+                                    <div style="margin-top: 12px; padding: 12px; background: #f0fdf4; border-radius: 8px; font-size: 13px; line-height: 1.6;">
+                                        <strong>💡 推荐建议：</strong>${report.recommendation}
+                                    </div>
+                                `;
+                                replaceLoadingWithAnswer(loadingId, html, [], true);
+                                interviewState.inProgress = false;
+                                return;
+                            }
+                        } else {
+                            const q = d.current_question;
+                            html += `
+                                <div style="padding: 14px; background: #f9fafb; border-radius: 8px; border: 1px solid #e5e7eb;">
+                                    <div style="font-size: 12px; color: #999; margin-bottom: 6px;">第 ${q.order} 题 / 剩余 ${d.remaining_questions} 题 · ${q.question_type}</div>
+                                    <div style="font-size: 15px; font-weight: 600; line-height: 1.6;">${q.content}</div>
+                                    ${q.expected_points && q.expected_points.length ? `<div style="margin-top: 8px; font-size: 12px; color: #6b7280;">💡 考察点：${q.expected_points.join('、')}</div>` : ''}
+                                </div>
+                            `;
+                        }
+
+                        replaceLoadingWithAnswer(loadingId, html, [], true);
+                        return;
+                    }
+                    throw new Error('对话失败');
+                } catch (e) {
+                    updateLoadingMessage(loadingId, '❌ ' + e.message);
+                    interviewState.inProgress = false;
+                    return;
+                }
+            }
+
+            // 未开始面试，显示引导
+            const answer = '🎙️ **AI 初面 Agent**\n\n支持功能：\n1. 五阶段面试状态机（自我介绍→技术考察→行为面试→情景题→收尾）\n2. 实时回答评估（得分/亮点/改进建议）\n3. 完整能力评估报告（各维度评分+推荐建议）\n\n👉 试试说"开始一场模拟面试"，我们直接进入面试流程。';
+            let current = '';
+            for (const char of answer) {
+                current += char;
+                updateLoadingMessage(loadingId, current);
+                await sleep(10);
+            }
+            replaceLoadingWithAnswer(loadingId, answer, []);
+        }
+
+        // ========== UI 渲染 ==========
+        function addMessage(role, content, sources = [], isHtml = false) {
+            messages.push({ role, content, sources, isHtml, timestamp: new Date().toISOString() });
+            renderMessages();
+        }
+
+        function renderMessages() {
+            const container = document.getElementById('chatMessages');
+            // 保留欢迎页或清空
+            if (messages.length === 0) {
+                showWelcome();
+                return;
+            }
+
+            container.innerHTML = messages.map(msg => {
+                const isUser = msg.role === 'user';
+                const sourcesHtml = msg.sources && msg.sources.length > 0
+                    ? `<div class="message-sources">参考来源：${msg.sources.map(s => `<span class="source-tag">${s.title || '文档'}</span>`).join('')}</div>`
+                    : '';
+                const contentHtml = msg.isHtml ? msg.content : escapeHtml(msg.content);
+                return `
+                    <div class="message ${msg.role}">
+                        <div class="message-avatar">${isUser ? '你' : '🤖'}</div>
+                        <div class="message-content">
+                            <div class="message-bubble">${contentHtml}</div>
+                            ${sourcesHtml}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            scrollToBottom();
+        }
+
+        // 按当前 Agent 恢复聊天区：有消息则渲染消息，无消息则显示欢迎页
+        function renderCurrentAgent() {
+            if (messages.length > 0) {
+                hideWelcome();
+                renderMessages();
+            } else {
+                showWelcome();
+            }
+            updateAgentUI();
+            scrollToBottom();
+        }
+
+        // 记录每个 loading 消息属于哪个 Agent，切换后旧请求的回调一律忽略
+        const loadingAgentMap = {};
+
+        function addLoadingMessage() {
+            const id = Date.now();
+            loadingAgentMap[id] = currentAgent;
+            const container = document.getElementById('chatMessages');
+            const div = document.createElement('div');
+            div.className = 'message assistant';
+            div.id = 'loading-' + id;
+            div.innerHTML = `
+                <div class="message-avatar">🤖</div>
+                <div class="message-content">
+                    <div class="message-bubble">
+                        <div class="typing-indicator">
+                            <div class="typing-dot"></div>
+                            <div class="typing-dot"></div>
+                            <div class="typing-dot"></div>
+                        </div>
+                    </div>
+                </div>
+            `;
+            container.appendChild(div);
+            scrollToBottom();
+            return id;
+        }
+
+        function updateLoadingMessage(id, content) {
+            if (loadingAgentMap[id] !== currentAgent) return;
+            const loadingEl = document.getElementById('loading-' + id);
+            if (loadingEl) {
+                const bubble = loadingEl.querySelector('.message-bubble');
+                if (bubble) {
+                    bubble.textContent = content;
+                }
+            }
+            scrollToBottom();
+        }
+
+        function replaceLoadingWithAnswer(id, content, sources, isHtml = false) {
+            if (loadingAgentMap[id] !== currentAgent) return;
+            const loadingEl = document.getElementById('loading-' + id);
+            if (loadingEl) {
+                loadingEl.remove();
+            }
+            // 把消息加入数组（去重：如果最后一条已经是这个内容就不重复加）
+            const lastMsg = messages[messages.length - 1];
+            if (!lastMsg || lastMsg.content !== content || lastMsg.role !== 'assistant') {
+                messages.push({ role: 'assistant', content, sources, isHtml, timestamp: new Date().toISOString() });
+            }
+            renderMessages();
+            saveSession();
+        }
+
+        function showWelcome() {
+            const container = document.getElementById('chatMessages');
+            const config = agentConfig[currentAgent];
+            // 已有欢迎页且属于当前 Agent 时保留（避免聊天中触发时误清消息）
+            const welcome = document.getElementById('welcomeScreen');
+            if (welcome && welcome.dataset.agent === currentAgent) return;
+            container.innerHTML = `
+                <div class="welcome-screen" id="welcomeScreen" data-agent="${currentAgent}">
+                    <div class="welcome-icon">${config.icon}</div>
+                    <div class="welcome-title">${config.title}</div>
+                    <div class="welcome-subtitle">${config.subtitle}</div>
+                    <div class="quick-actions" id="quickActions">
+                        ${config.quickActions.map(a => `
+                            <div class="quick-action-card" onclick="${quickActionOnClick(a)}">
+                                <div class="quick-action-title">${a.title}</div>
+                                <div class="quick-action-desc">${a.desc}</div>
+                            </div>
+                        `).join('')}
+                    </div>
+                </div>
+            `;
+        }
+
+        function hideWelcome() {
+            const welcome = document.getElementById('welcomeScreen');
+            if (welcome) {
+                welcome.remove();
+            }
+        }
+
+        function scrollToBottom() {
+            const container = document.getElementById('chatMessages');
+            container.scrollTop = container.scrollHeight;
+        }
+
+        function updateSendButton() {
+            const btn = document.getElementById('sendBtn');
+            btn.disabled = isLoading;
+        }
+
+        // ========== 工具函数 ==========
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        function newChat() {
+            // 与切换 Agent 一致：中止在途请求，避免新建对话被 loading 锁死
+            if (activeAbortController) {
+                try { activeAbortController.abort(); } catch (e) {}
+                activeAbortController = null;
+            }
+            isLoading = false;
+            updateSendButton();
+            currentSessionId = null;
+            messages = [];
+            if (currentAgent === 'exam') examState = { currentExamId: null };
+            if (currentAgent === 'resume') resumeState = { currentResumeId: null };
+            if (currentAgent === 'interview') interviewState = { interviewId: null, inProgress: false };
+            saveSession();
+            renderCurrentAgent();
+        }
+
+        function toggleWebSearch() {
+            enableWebSearch = !enableWebSearch;
+            const btn = document.getElementById('webSearchBtn');
+            btn.textContent = enableWebSearch ? '🔍 联网搜索：开' : '🔍 联网搜索：关';
+            btn.style.background = enableWebSearch ? '#e3f2fd' : '#f5f5f5';
+            btn.style.color = enableWebSearch ? '#1976d2' : '#555';
+        }
+
+        function saveSession() {
+            // 只暂存到内存中的当前 Agent 窗口；不再写 localStorage，
+            // 这样整页刷新时所有窗口重置，切换 Agent 时各自消息保留。
+            const win = currentWindow();
+            win.messages = messages;
+            win.sessionId = currentSessionId;
+        }
+
+        // ========== 页面切换/返回时刷新 ==========
+        window.addEventListener('pageshow', function (event) {
+            // 从浏览器 bfcache 返回时重建当前 Agent 的聊天区，不整页刷新
+            if (event.persisted) renderCurrentAgent();
+        });
+        document.addEventListener('visibilitychange', function () {
+            if (!document.hidden) {
+                if (!isLoading) renderCurrentAgent();
+                else updateAgentUI();
+            }
+        });
+
+        // ========== 启动 ==========
+        init();
+    </script>
+    <input type="file" id="resumeFileInput" accept="application/pdf,.pdf" style="display:none" onchange="handleResumeFileSelected(event)">
+</body>
+</html>
