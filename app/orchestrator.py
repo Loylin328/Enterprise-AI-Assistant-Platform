@@ -239,6 +239,23 @@ def get_graph(agent_type: str):
     return _get_graph(agent_type)
 
 
+def _graph_config(thread_id: str, agent_type: str) -> Dict[str, Any]:
+    """构造图调用配置：checkpoint 线程 + 可选的 Langfuse 追踪回调与元数据。"""
+    cfg: Dict[str, Any] = {
+        "configurable": {"thread_id": thread_id},
+        "metadata": {"agent_type": agent_type, "agent_thread_id": thread_id},
+        "run_name": f"{agent_type}_agent",
+    }
+    try:
+        from app.core.observability import get_langfuse_callbacks
+        callbacks = get_langfuse_callbacks()
+        if callbacks:
+            cfg["callbacks"] = callbacks
+    except Exception:
+        pass
+    return cfg
+
+
 def exam_thread_id(exam_id: str, submission_id: str) -> str:
     """考核图线程 ID：与 run_exam_agent 保持一致。"""
     return f"exam_{exam_id}_{submission_id}"
@@ -253,8 +270,8 @@ async def resume_exam_review(
     graph = _get_graph(AgentType.EXAM.value)
     return await graph.ainvoke(
         Command(update={"review_decision": decision}, resume=decision),
-        config={"configurable": {
-            "thread_id": exam_thread_id(exam_id, submission_id)}},
+        config=_graph_config(
+            exam_thread_id(exam_id, submission_id), AgentType.EXAM.value),
     )
 
 
@@ -307,7 +324,7 @@ async def run_qa_agent(
             "enable_web_search": enable_web_search,
             "knowledge_base_id": knowledge_base_id,
         },
-        config={"configurable": {"thread_id": thread_id}},
+        config=_graph_config(thread_id, AgentType.QA.value),
     )
 
     output = dict(result.get("structured_output") or {})
@@ -359,7 +376,7 @@ async def run_exam_agent(
             "course_id": course_id,
             "exam_data": exam_data,
         },
-        config={"configurable": {"thread_id": thread_id}},
+        config=_graph_config(thread_id, AgentType.EXAM.value),
     )
 
     output = dict(result.get("structured_output") or {})
@@ -388,6 +405,7 @@ async def run_resume_agent(
     resume_file_path: str = "",
     job_id: Optional[str] = None,
     resume_text: Optional[str] = None,
+    scoring_mode: Optional[str] = None,
     **kwargs,
 ) -> Dict[str, Any]:
     """
@@ -400,23 +418,29 @@ async def run_resume_agent(
         tenant_id: 租户 ID
         resume_file_path: 简历文件路径
         job_id: 职位 ID（可选）
+        scoring_mode: 六维评分模式 parallel / serial（默认取配置）
 
     Returns:
         包含综合评分、推荐结论、详细报告的字典
     """
     graph = _get_graph(AgentType.RESUME.value)
 
+    state_input: Dict[str, Any] = {
+        "messages": [],
+        "resume_id": resume_id,
+        "user_id": user_id,
+        "tenant_id": tenant_id,
+        "job_id": job_id,
+        "target_position": target_position,
+        "resume_file_path": resume_file_path,
+        "resume_text": resume_text,
+    }
+    if scoring_mode:
+        state_input["scoring_mode"] = scoring_mode
+
     result = await graph.ainvoke(
-        {
-            "messages": [],
-            "resume_id": resume_id,
-            "user_id": user_id,
-            "tenant_id": tenant_id,
-            "job_id": job_id,
-            "target_position": target_position,
-            "resume_file_path": resume_file_path,
-            "resume_text": resume_text,
-        },
+        state_input,
+        config=_graph_config(f"resume_{resume_id}", AgentType.RESUME.value),
     )
 
     output = dict(result.get("structured_output") or {})
@@ -430,6 +454,7 @@ async def run_resume_agent(
     output.setdefault("structured_data", result.get("structured_data") or {})
     output.setdefault("dimension_scores", result.get("dimension_scores", []))
     output.setdefault("report", result.get("report") or {})
+    output.setdefault("resume_text", result.get("resume_text", ""))
     return output
 
 
@@ -484,7 +509,7 @@ async def run_interview_agent(
 
     result = await graph.ainvoke(
         input_data,
-        config={"configurable": {"thread_id": thread_id}},
+        config=_graph_config(thread_id, AgentType.INTERVIEW.value),
     )
 
     # 提取 AI 回复（最后一条 AI 消息）
@@ -564,6 +589,7 @@ async def run_recruitment_pipeline(
     resume_file_path: str = "",
     threshold: float = 60.0,
     resume_text: Optional[str] = None,
+    enable_interview: bool = True,
     **kwargs,
 ) -> Dict[str, Any]:
     """
@@ -637,21 +663,39 @@ async def run_recruitment_pipeline(
         return pipeline_result
 
     # ── 阶段 2：AI 初面（首轮初始化）───────────────────────
+    if not enable_interview:
+        logger.info("Recruitment pipeline: interview disabled, stop after resume")
+        pipeline_result["status"] = "completed"
+        pipeline_result["termination_reason"] = "已关闭 AI 初面阶段，仅完成简历初筛"
+        return pipeline_result
+
     logger.info(
         f"Recruitment pipeline: stage 2 (interview) started "
         f"(score={final_score} >= threshold={threshold})")
 
-    # 从简历结果中提取结构化数据，注入到初面 Agent
-    resume_data = None
-    report = resume_result.get("report")
-    if report and report.get("dimension_scores"):
-        # 构造简化的简历数据供初面使用
-        resume_data = {
-            "name": candidate_name,
-            "target_position": target_position,
-            "projects": [],  # 实际项目从报告或原始数据中获取
-            "skills_list": [],
-        }
+    # 把简历初筛的结构化结果完整注入初面 Agent，作为技术提问依据
+    structured = resume_result.get("structured_data") or {}
+    report = resume_result.get("report") or {}
+    dimension_scores = resume_result.get("dimension_scores") or []
+    resume_data = {
+        "name": structured.get("name") or candidate_name,
+        "target_position": target_position,
+        "summary": structured.get("self_intro") or report.get("overall_comment", ""),
+        "education": structured.get("education") or [],
+        "work_experience": structured.get("work_experience") or [],
+        "projects": structured.get("projects") or [],
+        "skills_list": structured.get("skills_list") or [],
+        "certificates": structured.get("certificates") or [],
+        "dimension_scores": dimension_scores,
+        "screening": {
+            "final_score": final_score,
+            "recommendation": resume_result.get("recommendation", ""),
+            "threshold_passed": threshold_passed,
+            "highlights": report.get("highlights") or [],
+            "core_concerns": report.get("core_concerns") or [],
+            "overall_comment": report.get("overall_comment", ""),
+        },
+    }
 
     try:
         interview_id = f"auto_{resume_id}"

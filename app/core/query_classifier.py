@@ -1,7 +1,10 @@
 # app/core/query_classifier.py
-# MiniLM Query 二分类器：general / specialized
-# general: 通用问题，LLM 直接回答即可
-# specialized: 专业/领域问题，需要检索知识库
+# 微调 MiniLM Query 分类器：
+#   GENERAL  - 通用闲聊/身份/百科，无需检索知识库，LLM 直接回答
+#   PRECISE  - 领域明确问题，直接走混合检索
+#   VAGUE    - 模糊/指代不明问题，先 HyDE 生成假设文档再检索
+#   BROAD    - 宽泛/总结类问题，先 Multi-Query 拆成多个子问题并行检索
+# 兼容旧版二分类模型（general/specialized），自动映射为 GENERAL/PRECISE。
 # 单例懒加载模式
 
 import json
@@ -15,10 +18,15 @@ from app.core.logger import get_logger
 
 logger = get_logger(__name__)
 
-# general 侧置信度阈值设为 0.85，原因：
-# 专业问题被误判为通用问题的代价更高——LLM 会用自身知识回答，
-# 可能与领域内容矛盾。宁可多走一次 RAG，不要漏掉领域相关问题。
-GENERAL_CONFIDENCE_THRESHOLD = 0.85
+# 四类问题类型（与 QA 图 query_type 对齐）
+QUERY_TYPES = ("GENERAL", "PRECISE", "VAGUE", "BROAD")
+# 旧版二分类标签 → 四类映射
+_LEGACY_LABEL_MAP = {
+    "GENERAL": "GENERAL",
+    "SPECIALIZED": "PRECISE",
+    "LABEL_0": "GENERAL",
+    "LABEL_1": "PRECISE",
+}
 
 
 class QueryClassifier:
@@ -41,18 +49,32 @@ class QueryClassifier:
         Args:
             train_model: 是否训练模式。
                 False（默认）: 加载微调模型，用于推理
-                True: 加载基座 MiniLM，用于训练
+                True: 加载基座 MiniLM，用于训练（延迟到 train() 内加载）
         """
         if train_model:
-            # 训练模式：加载基座模型
+            # 训练模式：不构建推理 pipeline，train() 内自行加载基座模型
             self.model_path = get_abs_path(
-                get_settings().classifier_model_path)
-            logger.info("query_classifier.training_mode")
-        else:
-            # 推理模式：直接加载基座模型（无微调版本时用基座做 zero-shot 分类）
-            self.model_path = get_abs_path(
-                get_settings().classifier_model_path)
-            logger.info("query_classifier.inference_mode")
+                get_settings().classifier_base_model_path)
+            self._pipeline: Any = None
+            logger.info(
+                "query_classifier.training_mode",
+                model_path=self.model_path,
+            )
+            return
+
+        # 推理模式：优先加载微调后的四类问题分类器
+        settings = get_settings()
+        candidates = [
+            get_abs_path(settings.classifier_model_path),
+            get_abs_path("app/models/classifier/query-classifier-4class"),
+            get_abs_path("app/models/classifier/query-classifier-finetuned"),
+        ]
+        self.model_path = next(
+            (p for p in candidates if Path(p).is_dir()), candidates[0])
+        logger.info(
+            "query_classifier.inference_mode",
+            model_path=self.model_path,
+        )
 
         # 自动检测设备：0=cuda:0, -1=cpu
         device = 0 if torch.cuda.is_available() else -1
@@ -111,7 +133,7 @@ class QueryClassifier:
             seed:       随机种子
         """
         output_dir = output_dir or get_abs_path(
-            "app/models/classifier/query-classifier-finetuned")
+            "app/models/classifier/query-classifier-4class")
 
         import numpy as np
         from datasets import Dataset
@@ -127,28 +149,34 @@ class QueryClassifier:
         )
         set_seed(seed)
 
-        # ── 标签映射 ──
-        LABEL2ID = {"general": 0, "specialized": 1}
-        ID2LABEL = {0: "general", 1: "specialized"}
+        # ── 加载数据并动态确定标签集合（支持二分类/四分类）──
+        rows = self._load_jsonl(data_path)
+        labels = sorted({r["label"] for r in rows})
+        if len(labels) < 2:
+            raise ValueError(f"训练数据至少需要 2 个类别，当前：{labels}")
+        LABEL2ID = {label: i for i, label in enumerate(labels)}
+        ID2LABEL = {i: label for label, i in LABEL2ID.items()}
 
-        # ── Tokenizer + Model ──
+        # ── Tokenizer + Model（从基座 MiniLM 微调）──
+        base_model_path = self.model_path
+        if not Path(base_model_path).is_dir():
+            base_model_path = get_abs_path(
+                "app/models/classifier/all-MiniLM-L6-v2")
         tokenizer = AutoTokenizer.from_pretrained(
-            self.model_path, use_fast=True)
+            base_model_path, use_fast=True)
         model = AutoModelForSequenceClassification.from_pretrained(
-            self.model_path,
-            num_labels=2,
+            base_model_path,
+            num_labels=len(labels),
             label2id=LABEL2ID,
             id2label=ID2LABEL,
             ignore_mismatched_sizes=True,
         )
 
-        # ── 加载数据 ──
-        rows = self._load_jsonl(data_path)
         logger.info(
             "query_classifier.train_data_loaded",
             total=len(rows),
-            general=sum(1 for r in rows if r["label"] == "general"),
-            specialized=sum(1 for r in rows if r["label"] == "specialized"),
+            labels={label: sum(1 for r in rows if r["label"] == label)
+                    for label in labels},
         )
 
         train_rows, val_rows, test_rows = self._stratified_split(
@@ -204,7 +232,7 @@ class QueryClassifier:
             per_device_train_batch_size=batch_size,
             per_device_eval_batch_size=batch_size * 2,
             learning_rate=lr,
-            warmup_ratio=0.1,
+            warmup_steps=max(1, int(len(train_ds) / batch_size * epochs * 0.1)),
             weight_decay=0.01,
             save_total_limit=2,
             logging_steps=20,
@@ -218,83 +246,79 @@ class QueryClassifier:
             args=train_args,
             train_dataset=train_ds,
             eval_dataset=val_ds,
-            tokenizer=tokenizer,
+            processing_class=tokenizer,
             data_collator=DataCollatorWithPadding(tokenizer),
             compute_metrics=compute_metrics,
-            callbacks=[EarlyStoppingCallback(early_stopping_patience=2)],
+            callbacks=[EarlyStoppingCallback(early_stopping_patience=5)],
         )
 
         # ── 训练 + 测试集评估 ──
         trainer.train()
         test_metrics = trainer.evaluate(test_ds)
-        logger.info(
-            "query_classifier.test_metrics",
-            **{k: round(v, 4) for k, v in test_metrics.items()
-               if k.startswith("eval_")}
-        )
+        metrics = {k: round(float(v), 4) for k, v in test_metrics.items()
+                   if k.startswith("eval_")}
+        logger.info("query_classifier.test_metrics", **metrics)
 
-        # ── 保存模型 ──
+        # ── 保存模型 + 指标 ──
         Path(output_dir).mkdir(parents=True, exist_ok=True)
         trainer.save_model(output_dir)
         tokenizer.save_pretrained(output_dir)
+        with open(Path(output_dir) / "metrics.json", "w", encoding="utf-8") as f:
+            json.dump({
+                "labels": labels,
+                "dataset_size": len(rows),
+                "metrics": metrics,
+            }, f, ensure_ascii=False, indent=2)
         logger.info("query_classifier.saved", output_dir=output_dir)
         print(f"\n微调完成，模型保存到：{output_dir}")
+        print(f"测试集指标：{metrics}")
 
     # ── 推理 ─────────────────────────────────────────────────
 
     def classify(self, text: str) -> tuple[str, float]:
         """
-        对 query 做 general / specialized 二分类。
+        对 query 做四类分类（GENERAL/PRECISE/VAGUE/BROAD）。
+        兼容旧版二分类模型（general/specialized）。
 
         Returns:
-            (label, confidence)
-            label:      "general" 或 "specialized"
+            (query_type, confidence)
+            query_type: GENERAL / PRECISE / VAGUE / BROAD
             confidence: 对应标签的置信度 [0, 1]
-
-        分类规则：
-            P(general) >= 0.85 → ("general", P(general))
-            其余               → ("specialized", 1 - P(general))
         """
         raw_outputs: list[dict] = self._pipeline(text)[0]
+        if not raw_outputs:
+            return "PRECISE", 0.0
 
-        # 从结果中找 general 标签的分数
-        general_score = None
-        for item in raw_outputs:
-            if item["label"] == "general":
-                general_score = item["score"]
-                break
-            elif item["label"] == "LABEL_0":
-                general_score = item["score"]
-                break
+        best = max(raw_outputs, key=lambda item: float(item["score"]))
+        raw_label = str(best["label"]).strip()
+        score = float(best["score"])
 
-        # 如果找不到 general 标签，保守返回 specialized
-        if general_score is None:
+        label = _LEGACY_LABEL_MAP.get(raw_label.upper())
+        if label is None and raw_label.upper() in QUERY_TYPES:
+            label = raw_label.upper()
+        if label is None:
             logger.warning(
                 "query_classifier.label_not_found",
+                raw_label=raw_label,
                 labels=[item["label"] for item in raw_outputs],
             )
-            return "specialized", 0.5
-
-        # 分类决策
-        if general_score >= GENERAL_CONFIDENCE_THRESHOLD:
-            label, confidence = "general", general_score
-        else:
-            label, confidence = "specialized", 1.0 - general_score
+            return "PRECISE", 0.0
 
         logger.info(
             "query_classifier.result",
             text_preview=text[:50],
             label=label,
-            confidence=round(confidence, 4),
+            confidence=round(score, 4),
         )
-        return label, confidence
+        return label, score
 
     # ── 私有工具方法 ─────────────────────────────────────────
 
     @staticmethod
     def _load_jsonl(path: str) -> list[dict]:
-        """从 JSONL 文件读取训练数据，逐行校验 text 和 label"""
-        LABEL2ID = {"general": 0, "specialized": 1}
+        """从 JSONL 文件读取训练数据，校验 text/label 非空且类别合法"""
+        allowed = set(QUERY_TYPES) | {
+            "general", "specialized", "LABEL_0", "LABEL_1"}
         rows: list[dict] = []
         with open(path, "r", encoding="utf-8") as f:
             for line_no, line in enumerate(f, 1):
@@ -306,7 +330,7 @@ class QueryClassifier:
                 label = obj.get("label")
                 if not text:
                     raise ValueError(f"第 {line_no} 行 text 为空")
-                if label not in LABEL2ID:
+                if label not in allowed:
                     raise ValueError(
                         f"第 {line_no} 行 label 非法: {label!r}")
                 rows.append({"text": text, "label": label})
@@ -359,10 +383,12 @@ if __name__ == '__main__':
     qc = QueryClassifier.get_instance()
 
     test_cases = [
-        ("什么是 Python？", "general"),
-        ("HTTP 和 HTTPS 的区别？", "general"),
-        ("本系统的知识库如何导入？", "specialized"),
-        ("如何配置数据库连接？", "specialized"),
+        ("什么是 Python？", "GENERAL"),
+        ("今天天气怎么样", "GENERAL"),
+        ("本系统的知识库如何导入？", "PRECISE"),
+        ("如何配置数据库连接？", "PRECISE"),
+        ("没懂，再说说", "VAGUE"),
+        ("全面介绍一下公司的培训体系", "BROAD"),
     ]
 
     print(f"{'Query':<30} {'预期':<12} {'预测':<12} {'置信度'}")

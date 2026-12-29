@@ -42,7 +42,8 @@ logger = logging.getLogger(__name__)
 # 配置常量
 # ──────────────────────────────────────────────────────────────
 
-CONFIDENCE_THRESHOLD = 0.7    # 高置信度阈值
+CONFIDENCE_THRESHOLD = 0.7    # RAG 精排置信度阈值
+CLASSIFIER_CONFIDENCE_THRESHOLD = 0.55  # 微调 MiniLM 分类置信度阈值
 MAX_BROAD_QUERIES = 3         # BROAD 分支最多并行的子 Query 数
 RECALL_TOP_K_PRECISE = 10     # PRECISE：直接检索召回数
 RECALL_TOP_K_VAGUE = 12       # VAGUE：HyDE 语义扩充后多召回些
@@ -226,16 +227,34 @@ async def query_classify_node(state: QAState) -> dict:
         "fallback_used": False,
     }
 
-    # ── Layer 1：规则 → GENERAL（闲聊/时间/打招呼）───────────
+    # ── Layer 1：规则 → GENERAL（闲聊/时间/打招呼精确兜底）───────
     if _rule_classify_general(query):
         logger.info(f"query_classify.general_by_rule: {query[:50]}")
         return {**_base, "query_type": "GENERAL"}
 
-    # ── Layer 2：规则快判 RAG 策略 ──────────────────────────
-    strategy = _fast_rag_strategy(query)
+    # ── Layer 2：规则快判 VAGUE/BROAD（显式关键词，避免模型误判）──
+    rule_strategy = _fast_rag_strategy(query)
+    if rule_strategy in ("VAGUE", "BROAD"):
+        logger.info(
+            f"query_classify.done: query={query[:50]}, "
+            f"type={rule_strategy}, source=rule")
+        return {**_base, "query_type": rule_strategy}
 
-    # 如果规则判为 PRECISE 且问题较长，用 LLM 二次确认
-    if strategy == "PRECISE" and len(query) >= 15:
+    # ── Layer 3：微调 MiniLM 四类分类器（GENERAL/PRECISE/VAGUE/BROAD）──
+    strategy = "PRECISE"
+    source = "default"
+    try:
+        from app.core.query_classifier import get_query_classifier
+        label, confidence = get_query_classifier().classify(query)
+        if label in ("GENERAL", "PRECISE", "VAGUE", "BROAD") \
+                and confidence >= CLASSIFIER_CONFIDENCE_THRESHOLD:
+            strategy = label
+            source = f"minilm(conf={confidence:.3f})"
+    except Exception as e:
+        logger.warning(f"query_classify.classifier_failed: {e}")
+
+    # ── Layer 4：模型不可用/置信度低时，长问题用 LLM 二次确认 ──
+    if source == "default" and len(query) >= 15:
         try:
             llm = _get_llm("qa", temperature=0)
             resp = await llm.ainvoke([
@@ -245,10 +264,13 @@ async def query_classify_node(state: QAState) -> dict:
             label = _get_message_content(resp).strip().upper()
             if label in ("PRECISE", "VAGUE", "BROAD", "GENERAL"):
                 strategy = label
+                source = "llm_fallback"
         except Exception as e:
             logger.warning(f"query_classify.llm_failed: {e}")
 
-    logger.info(f"query_classify.done: query={query[:50]}, type={strategy}")
+    logger.info(
+        f"query_classify.done: query={query[:50]}, "
+        f"type={strategy}, source={source}")
     return {**_base, "query_type": strategy}
 
 

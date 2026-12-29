@@ -95,7 +95,19 @@ class Settings(BaseSettings):
     # ── 本地模型权重路径（相对项目根目录） ──
     bge_m3_model_path: str = "app/models/embedding/bge-m3"
     reranker_model_path: str = "app/models/reranker/bge-reranker-v2-m3"
-    classifier_model_path: str = "app/models/classifier/all-MiniLM-L6-v2"
+    classifier_model_path: str = "app/models/classifier/query-classifier-4class"
+    classifier_base_model_path: str = "app/models/classifier/all-MiniLM-L6-v2"
+
+    # ── 代码评测服务（实操题） ──
+    # 留空则使用本地子进程安全执行学员代码
+    code_eval_service_url: str = ""
+    code_eval_timeout_seconds: float = 5.0
+
+    # ── 简历六维评分执行模式：parallel（并行） / serial（串行，用于基准对比） ──
+    resume_scoring_mode: str = "parallel"
+
+    # ── Langfuse 可观测性开关（未配置 KEY 时自动降级为本地统计） ──
+    langfuse_enabled: bool = True
 
     # ── JWT 认证 ──
     jwt_secret_key: str = "change-me-in-production"

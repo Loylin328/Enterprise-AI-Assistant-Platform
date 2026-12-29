@@ -142,6 +142,7 @@ class ResumeState(TypedDict):
     target_position: str           # 应聘岗位名称
     resume_text: str               # 简历原始文本（解析后填充）
     resume_file_path: str          # 简历文件路径（PDF/Word）
+    scoring_mode: str              # 六维评分模式：parallel（默认）/ serial（基准对比用）
 
     # ── ③ 结构化提取结果 ────────────────────────────────────
     structured_data: Optional[Dict]  # ResumeStructured.model_dump() 的结果

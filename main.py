@@ -92,7 +92,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="企业智能助手平台",
     description="基于 LangGraph 的四大智能体系统：知识问答、培训考核、招聘初筛、AI 初面",
-    version="1.0.0",
+    version="1.5.4",
     docs_url="/docs",
     redoc_url="/redoc",
     openapi_url="/openapi.json",

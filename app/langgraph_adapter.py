@@ -230,7 +230,9 @@ def _build_exam_data(exam_code: str, answers: List[Dict[str, Any]]) -> Dict[str,
             "knowledge_tag": answer.get("knowledge_tag", "通用"),
             "student_answer": answer.get(
                 "answer", answer.get("user_answer", answer.get("student_answer", ""))),
-            "student_code": answer.get("code", ""),
+            "student_code": answer.get("code", answer.get("student_code", "")),
+            "reference_solution": answer.get("reference_solution", ""),
+            "test_cases": answer.get("test_cases", []),
         })
     return {
         "exam_id": exam_code,
@@ -241,8 +243,51 @@ def _build_exam_data(exam_code: str, answers: List[Dict[str, Any]]) -> Dict[str,
     }
 
 
-def _exam_results(state: Dict[str, Any], override_score: Optional[float] = None) -> List[Dict[str, Any]]:
+def _format_exam_feedback(item: Dict[str, Any]) -> str:
+    feedback = (item.get("overall_comment") or item.get("feedback")
+                or item.get("reasoning") or "")
+    if isinstance(feedback, list):
+        feedback = "；".join(str(x) for x in feedback)
+    return str(feedback)
+
+
+def _exam_results(
+    state: Dict[str, Any],
+    override_score: Optional[float] = None,
+    final_results: Optional[List[Dict[str, Any]]] = None,
+) -> List[Dict[str, Any]]:
     results: List[Dict[str, Any]] = []
+
+    # 审核后的最终结果（含逐题改分）优先
+    if final_results:
+        for idx, item in enumerate(final_results):
+            if "is_correct" in item:
+                mapped_type = "single_choice"
+            elif "student_code" in item or "test_results" in item:
+                mapped_type = "practical"
+            else:
+                mapped_type = "essay"
+            score = float(item.get("score", item.get("total_score", 0)) or 0)
+            max_score = float(item.get("full_score", item.get("max_score", 10)) or 10)
+            results.append({
+                "question_id": item.get("question_id", f"q_{idx + 1}"),
+                "question_type": mapped_type,
+                "user_answer": item.get(
+                    "student_answer",
+                    item.get("user_answer", item.get("student_code", ""))),
+                "correct_answer": item.get("correct_answer", ""),
+                "score": score,
+                "max_score": max_score,
+                "is_correct": bool(item.get("is_correct", score >= max_score and max_score > 0)),
+                "feedback": _format_exam_feedback(item),
+                "needs_review": bool(item.get("needs_review", False)),
+            })
+        if override_score is not None and results:
+            diff = float(override_score) - sum(r["score"] for r in results)
+            results[0]["score"] = max(0.0, results[0]["score"] + diff)
+            results[0]["feedback"] = (results[0]["feedback"] + "（人工调整）").strip()
+        return results
+
     grouped = (
         ("objective", state.get("objective_results", [])),
         ("subjective", state.get("subjective_results", [])),
@@ -252,9 +297,6 @@ def _exam_results(state: Dict[str, Any], override_score: Optional[float] = None)
         for idx, item in enumerate(items or []):
             score = float(item.get("score", item.get("total_score", 0)) or 0)
             max_score = float(item.get("full_score", item.get("max_score", 10)) or 10)
-            feedback = item.get("overall_comment") or item.get("feedback") or item.get("reasoning") or ""
-            if isinstance(feedback, list):
-                feedback = "；".join(str(x) for x in feedback)
             mapped_type = {
                 "objective": "single_choice",
                 "subjective": "essay",
@@ -269,7 +311,8 @@ def _exam_results(state: Dict[str, Any], override_score: Optional[float] = None)
                 "score": score,
                 "max_score": max_score,
                 "is_correct": bool(item.get("is_correct", score >= max_score and max_score > 0)),
-                "feedback": str(feedback),
+                "feedback": _format_exam_feedback(item),
+                "needs_review": bool(item.get("needs_review", False)),
             })
     if override_score is not None and results:
         # 人工整体改分：把差额计入第一题，保证各题分数之和与最终分一致
@@ -286,6 +329,8 @@ async def exam_submit(
     answers: List[Dict[str, Any]],
     duration: int = 0,
 ) -> Dict[str, Any]:
+    if not answers:
+        raise ValueError("answers 不能为空")
     exam_id = _new_id("exam_")
     submission_id = _new_id("sub_")
     exam_data = _build_exam_data(exam_code, answers)
@@ -305,9 +350,13 @@ async def exam_submit(
         "tenant_id": tenant_id,
         "status": ExamStatus.GRADED,
         "state": state,
+        "exam_data": exam_data,
         "max_score": exam_data["total_score"],
         "total_count": len(exam_data["questions"]),
         "final_score": None,
+        "final_results": None,
+        "manual_override": False,
+        "regrade_count": 0,
         "review_comment": None,
         "duration": duration,
         "created_at": _now(),
@@ -325,7 +374,11 @@ async def exam_result(exam_id: str, tenant_id: str) -> Optional[Dict[str, Any]]:
     if not record or record["tenant_id"] != tenant_id:
         return None
     state = record["state"]
-    results = _exam_results(state, record.get("final_score"))
+    results = _exam_results(
+        state,
+        record.get("final_score") if record.get("manual_override") else None,
+        final_results=record.get("final_results"),
+    )
     total_score = record.get("final_score")
     if total_score is None:
         total_score = float(state.get("total_score", 0) or 0)
@@ -344,6 +397,7 @@ async def exam_result(exam_id: str, tenant_id: str) -> Optional[Dict[str, Any]]:
         "correct_count": sum(1 for r in results if r["is_correct"]),
         "total_count": record["total_count"] or len(results),
         "results": results,
+        "needs_review_count": sum(1 for r in results if r.get("needs_review")),
         "ai_feedback": feedback,
         "duration": record["duration"],
         "created_at": record["created_at"],
@@ -357,24 +411,69 @@ async def exam_review(
     reviewer_id: str,
     comment: Optional[str] = None,
     modified_score: Optional[float] = None,
+    modifications: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     record = _EXAMS.get(exam_id)
     if not record:
         raise ValueError("考核记录不存在")
     action_value = action.value if hasattr(action, "value") else str(action)
-    if action_value == "modify" and modified_score is None:
-        raise ValueError("modify 操作必须提供修改后的分数")
+
+    # ── 发起重判：用原试卷数据重新跑一遍批改，回到待审核状态 ──
+    if action_value == "regrade":
+        exam_data = record.get("exam_data") or (
+            record.get("state") or {}).get("exam_data") or {}
+        new_submission_id = _new_id("sub_")
+        state = await run_single_agent(
+            "exam",
+            exam_id=exam_id,
+            submission_id=new_submission_id,
+            user_id=record["user_id"],
+            tenant_id=record["tenant_id"],
+            exam_data=exam_data,
+        )
+        count = int(record.get("regrade_count", 0)) + 1
+        record.update({
+            "submission_id": new_submission_id,
+            "state": state,
+            "status": ExamStatus.GRADED,
+            "final_score": None,
+            "final_results": None,
+            "manual_override": False,
+            "regrade_count": count,
+            "review_comment": comment,
+            "graded_at": _now(),
+        })
+        return {
+            "exam_id": exam_id,
+            "status": record["status"],
+            "final_score": None,
+            "comment": comment or f"已发起第 {count} 次重判，等待人工审核",
+        }
+
+    # 解析逐题改分或整体改分
+    normalized_mods: List[Dict[str, Any]] = []
+    if action_value == "modify":
+        for mod in modifications or []:
+            qid = mod.get("question_id")
+            if not qid or mod.get("new_score") is None:
+                raise ValueError("逐题改分需提供 question_id 与 new_score")
+            normalized_mods.append({
+                "question_id": qid,
+                "new_score": float(mod["new_score"]),
+                "comment": mod.get("comment", comment or ""),
+            })
+        if not normalized_mods and modified_score is None:
+            raise ValueError("modify 操作必须提供 modified_score 或 modifications")
 
     decision = {
         "action": action_value,
         "reviewer_id": reviewer_id,
         "review_comment": comment or "",
-        "modifications": [],
+        "modifications": normalized_mods,
     }
-    if action_value == "modify":
-        record["final_score"] = float(modified_score)
 
     # 恢复 LangGraph 在 human_review 处的中断，走完 apply_review → publish_result
+    final_state = None
     try:
         final_state = await resume_exam_review(
             exam_id, record["submission_id"], decision)
@@ -386,10 +485,31 @@ async def exam_review(
     if action_value == "reject":
         record["status"] = ExamStatus.REJECTED
         record["final_score"] = None
-    else:
+        record["final_results"] = None
+        record["manual_override"] = False
+    elif action_value == "modify" and normalized_mods:
+        # 逐题改分：以 apply_review 产出的最终结果为准
         record["status"] = ExamStatus.APPROVED
-        if record["final_score"] is None:
-            record["final_score"] = float(record["state"].get("total_score", 0) or 0)
+        state_after = record.get("state") or {}
+        record["final_results"] = list(state_after.get("final_results") or [])
+        record["final_score"] = float(
+            state_after.get("final_score",
+                           state_after.get("total_score", 0)) or 0)
+        record["manual_override"] = False
+    elif action_value == "modify":
+        # 兼容旧版：仅传整体 modified_score
+        record["status"] = ExamStatus.APPROVED
+        record["final_score"] = float(modified_score)
+        record["final_results"] = None
+        record["manual_override"] = True
+    else:  # approve
+        record["status"] = ExamStatus.APPROVED
+        state_after = record.get("state") or {}
+        record["final_results"] = list(state_after.get("final_results") or [])
+        record["final_score"] = float(
+            state_after.get("final_score",
+                            state_after.get("total_score", 0)) or 0)
+        record["manual_override"] = False
     record["review_comment"] = comment
     return {
         "exam_id": exam_id,
@@ -931,17 +1051,28 @@ async def _run_pipeline_task(pipeline_id: str, payload: Dict[str, Any]) -> None:
                 resume_id=resume["resume_id"],
                 candidate_id=resume["candidate_id"],
                 candidate_name=resume["candidate_name"],
-                target_position=payload["job_id"],
+                target_position=payload.get("target_position") or payload["job_id"],
                 tenant_id=payload["tenant_id"],
                 resume_text=resume.get("resume_text"),
+                enable_interview=payload.get("enable_interview", True),
             )
             outputs.append(result)
             record["processed_count"] = idx + 1
         stages[0].update({"status": "completed", "completed_at": _now(),
                           "result": {"total": len(outputs)}})
-        stages[1].update({"status": "completed", "started_at": _now(),
-                          "completed_at": _now(),
-                          "result": {"total": sum(1 for o in outputs if o.get("interview_result"))}})
+        if payload.get("enable_interview", True):
+            interview_count = sum(1 for o in outputs if o.get("interview_result"))
+            stages[1].update({"status": "completed", "started_at": _now(),
+                              "completed_at": _now(),
+                              "result": {"total": interview_count,
+                                         "threshold_passed":
+                                             sum(1 for o in outputs
+                                                 if not o.get("termination_reason"))}})
+        else:
+            stages[1].update({"status": "completed", "started_at": _now(),
+                              "completed_at": _now(),
+                              "result": {"skipped": True,
+                                         "reason": "enable_interview=false"}})
         record["final_report"] = {
             "report_id": pipeline_id,
             "job_id": payload["job_id"],
@@ -982,8 +1113,17 @@ async def pipeline_start(
     pipeline_id = _new_id("pipe_")
     resumes = []
     for rid in resume_ids or []:
+        stored = _RESUMES.get(rid)
+        resume_text = None
+        candidate_name = rid
+        if stored and stored.get("tenant_id") == tenant_id:
+            state = stored.get("state") or {}
+            structured = state.get("structured_data") or {}
+            candidate_name = structured.get("name") or rid
+            resume_text = state.get("resume_text")
         resumes.append({"resume_id": rid, "candidate_id": rid,
-                        "candidate_name": rid, "resume_text": None})
+                        "candidate_name": candidate_name,
+                        "resume_text": resume_text})
     for idx, text in enumerate(resume_texts or []):
         resumes.append({
             "resume_id": f"text_{idx + 1}",

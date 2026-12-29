@@ -72,6 +72,7 @@ async def exam_review_endpoint(exam_id: str, request: ExamReviewRequest):
             reviewer_id=request.reviewer_id,
             comment=request.comment,
             modified_score=request.modified_score,
+            modifications=request.modifications,
         )
         return success_response(data=result)
     except ValueError as e:

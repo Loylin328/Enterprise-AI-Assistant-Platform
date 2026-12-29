@@ -66,24 +66,31 @@ Agent-Demo 是一个面向企业场景的 AI 智能体平台，旨在通过大�
 
 ### 1. VM 端启动中间件
 
-首先确保 Docker 和 Docker Compose 已安装，然后在部署服务器上启动所需中间件：
+确保 Docker 和 Docker Compose 已安装，在项目根目录执行一条命令即可启动项目所需的全部中间件（业务中间件 5 个 + Langfuse 可观测性栈 7 个，共 12 个容器）：
 
 ```bash
-# 进入 docker 目录
-cd docker
-
-# 启动所有中间件服务
-docker-compose up -d
-
-# 查看服务状态
-docker-compose ps
+docker compose up -d
+docker compose ps
 ```
 
-中间件包含：
-- PostgreSQL（关系数据库）
-- Redis（缓存 + 消息队列）
-- Milvus（向量数据库）
-- MinIO（对象存储，用于简历文件）
+`docker-compose.yml` 中所有镜像均使用 VM 本地已有 tag，不依赖外网拉取：
+
+| 服务 | 镜像 | 端口 | 说明 |
+|------|------|------|------|
+| postgres | `postgres:15-alpine` | 5432 | 业务关系库（库名 `agentdemo`） |
+| redis | `redis:7.2` | 6379 | 缓存 / 会话 |
+| minio | `quay.io/minio/minio:RELEASE.2025-06-13T11-33-47Z` | 9000 / 9001 | 对象存储及控制台 |
+| etcd + minio-milvus + milvus | `quay.io/coreos/etcd:v3.5.5`、`milvusdb/milvus:v2.6.6` | 19530 / 9091 | 向量数据库（Milvus 首次启动约需 30–90 秒） |
+| langfuse + worker | `langfuse/langfuse:3`、`langfuse/langfuse-worker:3` | 3000 | 可观测性 Web / 异步入库 |
+| langfuse-postgres / clickhouse / redis / minio | `postgres:15-alpine`、`clickhouse/clickhouse-server:24.8`、`redis:7.2`、MinIO 2025-06-13 | 9002（MinIO 控制台） | Langfuse v3 独立依赖栈，与业务中间件隔离 |
+
+首次启动后需创建 Langfuse 存储桶：访问 `http://192.168.88.101:9002`（账号 `langfuse` / 密码 `langfuse123`）→ Buckets → Create Bucket → 名称 `langfuse`。
+
+可选：需要问答 Agent 命中真实知识库时，在能加载本地 BGE 模型的环境执行：
+
+```bash
+python scripts/seed_knowledge_base.py
+```
 
 ### 2. 本地安装依赖
 
@@ -117,40 +124,38 @@ copy .env.example .env
 cp .env.example .env
 ```
 
-主要配置项：
+主要配置项（完整列表见 `.env.example`）：
 
 ```env
-# 服务配置
-HOST=0.0.0.0
-PORT=8000
-DEBUG=true
+# 应用配置
+APP_ENV=local
+APP_PORT=8000
 
-# 数据库配置
-DATABASE_URL=postgresql://user:password@localhost:5432/agent_demo
+# 业务 PostgreSQL
+DB_HOST=192.168.88.101
+DB_PORT=5432
+DB_NAME=agentdemo
+DB_USER=agentdemo
+DB_PASSWORD=agentdemo123
 
-# Redis 配置
-REDIS_URL=redis://localhost:6379/0
-
-# 向量数据库配置
-MILVUS_HOST=localhost
+# Redis / Milvus / MinIO
+REDIS_HOST=192.168.88.101
+MILVUS_HOST=192.168.88.101
 MILVUS_PORT=19530
+MINIO_ENDPOINT=192.168.88.101:9000
 
-# LLM 配置
-LLM_PROVIDER=openai          # openai / tongyi / wenxin
-LLM_API_KEY=your-api-key
-LLM_BASE_URL=https://api.openai.com/v1
-LLM_MODEL=gpt-4o
+# 大模型（OpenAI 兼容接口）
+LLM_API_KEY=your-api-key-here
+LLM_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+LLM_MODEL_CHAT=deepseek-flash
+LLM_MODEL_CODE=deepseek-flash
 
-# 嵌入模型配置
-EMBEDDING_MODEL=text-embedding-3-small
-
-# 对象存储配置
-MINIO_ENDPOINT=localhost:9000
-MINIO_ACCESS_KEY=minioadmin
-MINIO_SECRET_KEY=minioadmin
-
-# CORS 配置
-CORS_ORIGINS=*
+# 分类器与可观测性
+CLASSIFIER_MODEL_PATH=app/models/classifier/query-classifier-4class
+LANGFUSE_HOST=192.168.88.101:3000
+LANGFUSE_PUBLIC_KEY=
+LANGFUSE_SECRET_KEY=
+LANGFUSE_ENABLED=true
 ```
 
 ### 4. 启动服务
@@ -379,11 +384,11 @@ Agent-Demo/
 
 ### Q1: 启动时提示 orchestrator 模块不存在？
 
-A: 当前项目仅包含 API 接口层和 Schema 定义，orchestrator 层和 Agent 层需要根据实际业务需求实现。在未实现前，接口会返回 Mock 数据用于前端联调。
+A: 项目已包含完整的 `app/orchestrator.py` 编排层与各 Agent 实现。如出现导入错误，请确认在项目根目录启动且已安装 `requirements.txt` 依赖。
 
 ### Q2: 如何接入自己的大语言模型？
 
-A: 在 `app/services/llm_service.py` 中实现 LLM 服务抽象类，支持 OpenAI 兼容接口、通义千问、文心一言等主流模型，通过环境变量 `LLM_PROVIDER` 切换。
+A: 使用 OpenAI 兼容接口，通过 `.env` 中的 `LLM_API_KEY`、`LLM_BASE_URL`、`LLM_MODEL_CHAT`、`LLM_MODEL_CODE` 配置即可切换模型服务（见 `app/core/llm_factory.py`）。
 
 ### Q3: 流式接口如何调用？
 
@@ -407,6 +412,48 @@ A: 支持。所有接口都要求传入 `tenant_id`，数据按租户隔离。�
 ### Q6: 接口报 422 错误是什么原因？
 
 A: 422 表示请求参数校验失败，请检查请求体字段是否符合 Schema 定义。错误响应的 `data.errors` 字段会列出具体校验错误信息。
+
+---
+
+## 可观测性与 Langfuse
+
+平台通过 Langfuse 实现 LLM 调用链路追踪，并内置 Token 用量与成本统计，两者相互独立、互不阻塞：
+
+- **Langfuse v3 独立栈**：`docker-compose.yml` 中的 `langfuse`（Web，端口 `3000`）与 `langfuse-worker`（异步消费队列写入 ClickHouse），依赖独立的 `langfuse-postgres`、`langfuse-clickhouse`、`langfuse-redis`、`langfuse-minio`（控制台端口 `9002`），与业务中间件完全隔离。首次启动需在 `http://192.168.88.101:9002` 用 `langfuse / langfuse123` 创建名为 `langfuse` 的桶。
+- **服务端部署参数**：`LANGFUSE_ENCRYPTION_KEY`（64 位十六进制，`openssl rand -hex 32` 生成）、`LANGFUSE_NEXTAUTH_SECRET`、`LANGFUSE_SALT`、`CLICKHOUSE_PASSWORD`、`LANGFUSE_POSTGRES_*`（均有默认值，生产环境需替换）。
+- **后端接入变量**：`LANGFUSE_HOST` / `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` / `LANGFUSE_ENABLED`（见 `.env.example` 与 `app/config.py`），Key 在 Langfuse 控制台创建 Organization / Project 后生成。
+- **埋点实现**：`app/core/observability.py` 懒加载 Langfuse 客户端，`get_langfuse_callbacks()` 返回 LangChain `CallbackHandler`；`app/orchestrator.py` 的 `_graph_config()` 为每次 LangGraph 调用注入 `callbacks`、`run_name` 及 `metadata`（`agent_type`、`agent_thread_id`），从而按 Agent 与线程记录调用链、Prompt/Response、耗时和 Token。
+- **自动降级**：未配置 Key、初始化失败或显式关闭时自动返回空回调列表，仅保留本地 Token 统计（`llm_factory.py` 统一挂载用量回调），不影响业务主流程。
+- **查看方式**：配置好 Key 并重启服务后，发起一次 QA / 简历 / 考核请求，在 Langfuse 控制台 **Tracing → Traces** 中即可看到对应 `run_name`（如 `qa_agent`）的完整链路。
+
+---
+
+## 评测与性能基准
+
+评测脚本位于 `scripts/eval/`，支持对运行中的服务执行端到端评测（默认 `http://127.0.0.1:8000`，可用 `--base-url` 指定）：
+
+```bash
+python scripts/eval/eval_normal.py      # 正常链路（QA / 简历 / 考核 / 初面 / Pipeline）
+python scripts/eval/eval_boundary.py    # 边界输入与参数校验
+python scripts/eval/eval_fault.py       # 重试、熔断与降级
+python scripts/eval/eval_performance.py --n 10   # 并行 / 串行六维评分基准
+```
+
+**近期实测结果（N=10，完整数据见 `scripts/eval/benchmark_results.json`）：**
+
+| 指标 | 并行（parallel） | 串行（serial） |
+|------|------------------|----------------|
+| 样本数 N | 10 | 10 |
+| 中位时延 | 13.02 s | 25.38 s |
+| P95 时延 | 15.62 s | 28.83 s |
+| 最小 / 最大 | 12.10 s / 15.62 s | 20.73 s / 28.83 s |
+| 失败率 | 0% | 0% |
+| 平均 token/份 | 15,538（输入 11,646 / 输出 3,892） | 15,403（输入 11,605 / 输出 3,798） |
+| 平均成本/份 | ¥0.0544 | ¥0.0536 |
+
+并行相对串行：中位时延下降 **48.7%**，加速约 **1.95×**，token 与成本基本持平。
+
+四类 Query 分类器（GENERAL / PRECISE / VAGUE / BROAD）训练集 784 条，测试集准确率 **0.9079**，宏平均 F1 **0.8924**。
 
 ---
 

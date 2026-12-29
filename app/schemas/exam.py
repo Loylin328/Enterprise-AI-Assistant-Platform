@@ -24,8 +24,9 @@ class ExamStatus(str, Enum):
 class ReviewAction(str, Enum):
     """审核操作枚举"""
     APPROVE = "approve"          # 通过
-    MODIFY = "modify"            # 修改后通过
+    MODIFY = "modify"            # 修改后通过（支持整体改分或逐题改分）
     REJECT = "reject"            # 驳回
+    REGRADE = "regrade"          # 发起重判（重新执行自动批改）
 
 
 # ==================== 请求模型 ====================
@@ -58,10 +59,14 @@ class ExamReviewRequest(BaseModel):
         comment: 审核意见
         modified_score: 修改后的分数（modify 时必填）
     """
-    action: ReviewAction = Field(..., description="审核操作：approve/modify/reject")
+    action: ReviewAction = Field(..., description="审核操作：approve/modify/reject/regrade")
     reviewer_id: str = Field(..., description="审核人ID")
     comment: Optional[str] = Field(default=None, max_length=1000, description="审核意见")
-    modified_score: Optional[float] = Field(default=None, ge=0, le=100, description="修改后的分数")
+    modified_score: Optional[float] = Field(default=None, ge=0, le=100, description="修改后的总分（整体改分）")
+    modifications: Optional[List[Dict[str, Any]]] = Field(
+        default=None,
+        description="逐题改分列表：[{question_id, new_score, comment}]",
+    )
 
 
 class ExamListQuery(BaseModel):
@@ -106,6 +111,7 @@ class ExamQuestionResult(BaseModel):
     max_score: float = Field(description="满分")
     is_correct: bool = Field(description="是否正确")
     feedback: Optional[str] = Field(default=None, description="AI批改评语")
+    needs_review: bool = Field(default=False, description="是否需人工复核（自动批改失败/低置信度）")
 
 
 class ExamResultResponse(BaseModel):
@@ -138,6 +144,7 @@ class ExamResultResponse(BaseModel):
     correct_count: int = Field(description="正确题数")
     total_count: int = Field(description="总题数")
     results: List[ExamQuestionResult] = Field(default_factory=list, description="各题详细结果")
+    needs_review_count: int = Field(default=0, description="需人工复核题数")
     ai_feedback: Optional[str] = Field(default=None, description="AI总体评语")
     duration: int = Field(description="答题用时（秒）")
     created_at: datetime = Field(description="提交时间")
@@ -192,5 +199,5 @@ class ExamReviewResponse(BaseModel):
     """
     exam_id: str = Field(description="考核记录ID")
     status: ExamStatus = Field(description="审核后状态")
-    final_score: float = Field(description="最终分数")
+    final_score: Optional[float] = Field(default=None, description="最终分数（重判后待审核时为空）")
     comment: Optional[str] = Field(default=None, description="审核意见")

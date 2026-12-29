@@ -77,6 +77,10 @@ class LLMFactory:
         settings = cls._get_settings()
         model_id = _MODEL_ID_MAP[model_key]
 
+        # 统一挂载 token 用量统计回调（无论是否启用 Langfuse 都会统计）
+        from app.core.observability import get_usage_callback
+        callbacks = [get_usage_callback()]
+
         return {
             "model": model_id,
             "model_provider": "openai",
@@ -86,6 +90,7 @@ class LLMFactory:
             "max_retries": 0,  # 模型层不重试；重试统一由 retry.py 管
             "http_async_client": _HTTP_ASYNC_CLIENT,
             "http_client": _HTTP_SYNC_CLIENT,
+            "callbacks": callbacks,
         }
 
     @classmethod

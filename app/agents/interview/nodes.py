@@ -19,7 +19,7 @@ AI 初面 Agent 节点实现
 import asyncio
 import logging
 import json
-from typing import Any, List, Dict
+from typing import Any, List, Dict, Optional
 
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
 
@@ -272,8 +272,12 @@ async def start_interview_node(state: InterviewState) -> dict:
     candidate_name = state.get("candidate_name", "候选人")
     resume_data = state.get("resume_data") or {}
 
-    # ── 生成技术题库 ────────────────────────────────────────
-    question_bank = await _generate_question_bank(position)
+    # ── 生成技术题库（以简历初筛结果为技术提问依据）──────────
+    question_bank = await _generate_question_bank(
+        position,
+        resume_data=resume_data,
+        resume_score=state.get("resume_score", 0.0) or 0.0,
+    )
 
     # ── 提取简历项目信息 ────────────────────────────────────
     resume_projects = resume_data.get("projects", []) if resume_data else []
@@ -334,12 +338,60 @@ async def start_interview_node(state: InterviewState) -> dict:
     }
 
 
-async def _generate_question_bank(position: str) -> List[Dict]:
-    """根据岗位生成技术面试题库"""
+def _build_resume_context(resume_data: Optional[Dict], resume_score: float = 0.0) -> str:
+    """把简历初筛结果整理成技术题库出题依据。"""
+    data = resume_data or {}
+    lines: List[str] = []
+    if resume_score:
+        lines.append(f"初筛综合得分：{resume_score}")
+
+    screening = data.get("screening") or {}
+    if screening:
+        dims = screening.get("dimension_scores") or data.get("dimension_scores") or []
+        if dims:
+            lines.append("六维评分：" + "，".join(
+                f"{d.get('dimension', '')}{d.get('score', '')}"
+                for d in dims if d.get("dimension")
+            ))
+        concerns = screening.get("core_concerns") or []
+        if concerns:
+            lines.append("初筛关注点：" + "；".join(str(c) for c in concerns[:3]))
+        highlights = screening.get("highlights") or []
+        if highlights:
+            lines.append("初筛亮点：" + "；".join(str(h) for h in highlights[:3]))
+
+    skills = data.get("skills_list") or []
+    if skills:
+        lines.append("技能栈：" + "、".join(str(s) for s in skills[:15]))
+
+    projects = data.get("projects") or []
+    if projects:
+        proj_lines = []
+        for p in projects[:4]:
+            name = p.get("name") or "未命名项目"
+            tech = p.get("tech_stack") or []
+            role = p.get("role") or ""
+            proj_lines.append(
+                f"{name}{('（' + role + '）') if role else ''}"
+                f"{('：' + '、'.join(tech[:5])) if tech else ''}"
+            )
+        lines.append("项目经历：" + "；".join(proj_lines))
+
+    return "\n".join(lines) if lines else "（暂无简历结构化信息）"
+
+
+async def _generate_question_bank(
+    position: str,
+    resume_data: Optional[Dict] = None,
+    resume_score: float = 0.0,
+) -> List[Dict]:
+    """根据岗位与简历初筛结果生成技术面试题库"""
     try:
         llm = _get_llm("interview", temperature=0.8)
+        resume_context = _build_resume_context(resume_data, resume_score)
         prompt = TECH_QUESTION_GENERATE_PROMPT.format(
-            position=position, count=TECH_QUESTION_COUNT)
+            position=position, count=TECH_QUESTION_COUNT,
+            resume_context=resume_context)
         resp = await llm.ainvoke([HumanMessage(content=prompt)])
         text = _get_message_content(resp).strip()
 

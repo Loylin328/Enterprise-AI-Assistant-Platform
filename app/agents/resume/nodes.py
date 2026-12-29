@@ -472,9 +472,21 @@ async def six_dimension_score_node(state: ResumeState) -> dict:
                         f"six_dimensions.failed: dim={dim['name']}, error={e}")
                     return _empty_dimension_score(dim)
 
-    # 六维度并行执行
-    tasks = [review_one_dimension(dim) for dim in SIX_DIMENSIONS]
-    dimension_scores = await asyncio.gather(*tasks)
+    # 六维度并行/串行执行（串行模式用于评测基准对比）
+    import time as _time
+    from app.config import get_settings
+
+    mode = (state.get("scoring_mode")
+            or get_settings().resume_scoring_mode or "parallel").lower()
+    started = _time.perf_counter()
+    if mode == "serial":
+        dimension_scores = []
+        for dim in SIX_DIMENSIONS:
+            dimension_scores.append(await review_one_dimension(dim))
+    else:
+        tasks = [review_one_dimension(dim) for dim in SIX_DIMENSIONS]
+        dimension_scores = await asyncio.gather(*tasks)
+    elapsed_ms = round((_time.perf_counter() - started) * 1000, 1)
 
     # 计算加权综合分 = Σ(得分 × 权重)
     final_score = sum(d["score"] * d["weight"] for d in dimension_scores)
@@ -484,8 +496,9 @@ async def six_dimension_score_node(state: ResumeState) -> dict:
     fallback_used = any(d.get("fallback_used", False) for d in dimension_scores)
 
     logger.info(
-        f"six_dimension_score.done: final_score={final_score}, "
-        f"fallback={fallback_used}"
+        f"six_dimension_score.done: mode={mode}, "
+        f"elapsed_ms={elapsed_ms}, "
+        f"final_score={final_score}, fallback={fallback_used}"
     )
 
     return {

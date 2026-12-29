@@ -516,15 +516,21 @@ async def grade_practical_node(state: ExamState) -> dict:
         return {"practical_results": [], "practical_score": 0.0}
 
     async def grade_one_practical(q: dict) -> dict:
-        """批改一道实操题"""
-        # ── 步骤 1：运行测试用例（模拟）──────────────────────
-        test_results = _run_tests(
+        """批改一道实操题：调用评测服务执行测试用例 + LLM 代码质量评审"""
+        # ── 步骤 1：调用评测服务执行测试用例（远程服务优先，本地隔离进程兜底）──
+        from app.core.code_evaluator import evaluate_code
+
+        evaluation = await evaluate_code(
             q.get("student_code", ""),
             q.get("test_cases", []),
         )
-        pass_count = sum(1 for t in test_results if t["passed"])
-        total_count = len(test_results)
-        pass_rate = pass_count / total_count if total_count > 0 else 0.0
+        test_results = evaluation.get("results", [])
+        pass_count = int(evaluation.get("pass_count", 0))
+        total_count = int(evaluation.get("total_count", 0))
+        pass_rate = float(evaluation.get("pass_rate", 0.0))
+        eval_failed = bool(total_count) and all(
+            "评测执行失败" in str(t.get("error", "")) for t in test_results
+        )
 
         # ── 步骤 2：LLM 代码质量评估 ────────────────────────
         prompt = PRACTICAL_REVIEW_PROMPT.format(
@@ -550,15 +556,18 @@ async def grade_practical_node(state: ExamState) -> dict:
 
             r = result.model_dump()
             r["question_no"] = q["question_no"]
+            r["question_id"] = q["question_id"]
             r["knowledge_tag"] = q.get("knowledge_tag", "")
             r["test_results"] = test_results
+            r["evaluation_backend"] = evaluation.get("backend", "")
+            r["needs_review"] = eval_failed
             return r
 
         except Exception as e:
             logger.warning(
                 f"grade_practical.failed: qid={q['question_id']}, error={e}")
-            # 降级：仅按测试通过率给分
-            score = int(q["score"] * pass_rate)
+            # 降级：仅按测试通过率给分，并转交人工复核
+            score = round(float(q["score"]) * pass_rate, 2)
             return {
                 "question_id": q["question_id"],
                 "question_no": q["question_no"],
@@ -571,6 +580,7 @@ async def grade_practical_node(state: ExamState) -> dict:
                 "overall_comment": "自动评审失败，请人工复核。",
                 "knowledge_tag": q.get("knowledge_tag", ""),
                 "test_results": test_results,
+                "evaluation_backend": evaluation.get("backend", ""),
                 "needs_review": True,
                 "fallback_used": True,
             }
@@ -592,26 +602,6 @@ async def grade_practical_node(state: ExamState) -> dict:
         "practical_score": total_score,
         "fallback_used": fallback_used,
     }
-
-
-def _run_tests(code: str, test_cases: List[Dict]) -> List[Dict]:
-    """
-    运行测试用例（模拟实现）。
-
-    实际项目中应使用代码沙箱（如 Docker 容器）安全执行学员代码。
-    这里做简单的模拟：如果代码包含关键字就认为通过。
-    """
-    results = []
-    for i, tc in enumerate(test_cases):
-        # 简单模拟：检查代码中是否包含必要的结构
-        passed = "def " in code and "return" in code and "chr" in code
-        results.append({
-            "case_id": f"test_{i}",
-            "input": tc.get("input", ()),
-            "expected": tc.get("expected", ""),
-            "passed": passed,
-        })
-    return results
 
 
 # ──────────────────────────────────────────────────────────────

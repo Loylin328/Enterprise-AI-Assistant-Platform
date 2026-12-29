@@ -202,7 +202,8 @@ class ExamState(TypedDict):
     published: bool                 # 是否已发布
 
     # ── ⑩ 降级标记 ──────────────────────────────────────────
-    fallback_used: bool             # 是否触发了降级策略
+    # 三轨并行批改可能同时写入 fallback_used，需使用 reducer 合并
+    fallback_used: Annotated[bool, lambda a, b: bool(a) or bool(b)]  # 是否触发了降级策略
 
     # ── ⑪ 结构化输出 ────────────────────────────────────────
     structured_output: Optional[Dict]
