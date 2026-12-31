@@ -29,34 +29,52 @@ from typing import List, Dict, Any
 
 logger = logging.getLogger(__name__)
 
-# 尝试导入 MCP SDK
+# 尝试导入 MCP SDK（兼容 mcp 2.x 的 MCPServer 与 1.x 的 FastMCP）
 try:
-    from mcp.server.fastmcp import FastMCP
+    from mcp.server.mcpserver import MCPServer as FastMCP
     MCP_AVAILABLE = True
 except ImportError:
-    MCP_AVAILABLE = False
-    logger.warning(
-        "MCP SDK 未安装（pip install mcp），"
-        "将使用 Mock 模式运行"
-    )
+    try:
+        from mcp.server.fastmcp import FastMCP
+        MCP_AVAILABLE = True
+    except ImportError:
+        FastMCP = None
+        MCP_AVAILABLE = False
+        logger.warning(
+            "MCP SDK 未安装（pip install 'mcp>=2.0'），"
+            "将使用 Mock 模式运行"
+        )
 
 
 # ──────────────────────────────────────────────────────────────
 # 配置
 # ──────────────────────────────────────────────────────────────
 
+# 搜索引擎配置：优先读项目统一配置（.env），读不到时退回环境变量
+try:
+    from app.config import get_settings as _get_settings
+    _search_settings = _get_settings()
+except Exception:  # 脱离项目根目录单独运行时的兜底
+    _search_settings = None
+
+def _cfg(attr: str, env_key: str, default: str = "") -> str:
+    value = getattr(_search_settings, attr, None) if _search_settings else None
+    if value:
+        return str(value)
+    return os.getenv(env_key, default)
+
 # 搜索引擎选择: duckduckgo / tavily / bing / google
-SEARCH_ENGINE = os.getenv("SEARCH_ENGINE", "duckduckgo").lower()
+SEARCH_ENGINE = _cfg("search_engine", "SEARCH_ENGINE", "duckduckgo").lower()
 
 # Tavily API Key（如果使用 Tavily）
-TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "")
+TAVILY_API_KEY = _cfg("tavily_api_key", "TAVILY_API_KEY")
 
 # Bing API Key（如果使用 Bing）
-BING_API_KEY = os.getenv("BING_API_KEY", "")
+BING_API_KEY = _cfg("bing_api_key", "BING_API_KEY")
 
 # Google API Key + CX（如果使用 Google）
-GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY", "")
-GOOGLE_CX = os.getenv("GOOGLE_CX", "")
+GOOGLE_API_KEY = _cfg("google_api_key", "GOOGLE_API_KEY")
+GOOGLE_CX = _cfg("google_cx", "GOOGLE_CX")
 
 # 默认返回结果数
 DEFAULT_MAX_RESULTS = 5
@@ -129,15 +147,19 @@ class WebSearchEngine:
                 return self._search_duckduckgo(query, max_results)
         except Exception as e:
             logger.error(f"Search failed ({self.engine}): {e}")
-            # 失败时返回模拟数据
-            return self._mock_search(query, max_results)
+            # 搜索失败返回空列表，由调用方（QA Agent）走 LLM 直答降级，
+            # 不返回伪造结果，避免污染回答依据
+            return []
 
     def _search_duckduckgo(
         self, query: str, max_results: int
     ) -> List[Dict[str, Any]]:
         """DuckDuckGo 搜索（免费，无需 API Key）"""
         try:
-            from duckduckgo_search import DDGS
+            try:
+                from ddgs import DDGS          # 新包名
+            except ImportError:
+                from duckduckgo_search import DDGS  # 旧包名兼容
 
             results = []
             with DDGS() as ddgs:
@@ -156,11 +178,11 @@ class WebSearchEngine:
             return results
 
         except ImportError:
-            logger.warning("duckduckgo_search 未安装，使用模拟搜索")
-            return self._mock_search(query, max_results)
+            logger.warning("ddgs / duckduckgo_search 未安装，联网搜索不可用")
+            return []
         except Exception as e:
             logger.error(f"DuckDuckGo search failed: {e}")
-            return self._mock_search(query, max_results)
+            return []
 
     def _search_tavily(
         self,
@@ -289,49 +311,6 @@ class WebSearchEngine:
                 "success": False,
                 "error": str(e),
             }
-
-    def _mock_search(
-        self, query: str, max_results: int
-    ) -> List[Dict[str, Any]]:
-        """模拟搜索结果（搜索引擎不可用时的兜底）"""
-        mock_results = [
-            {
-                "title": f"{query} - 百度百科",
-                "url": f"https://baike.baidu.com/item/{query}",
-                "snippet": f"{query}是一个常见的技术概念。本文将介绍{query}的定义、原理、"
-                           f"应用场景以及优缺点等内容。",
-                "score": 0.95,
-            },
-            {
-                "title": f"{query} 详解 - 知乎专栏",
-                "url": f"https://zhuanlan.zhihu.com/p/{query}",
-                "snippet": f"本文深入讲解{query}的核心概念和实现原理，"
-                           f"适合初学者和进阶开发者阅读。包含大量代码示例。",
-                "score": 0.88,
-            },
-            {
-                "title": f"{query} 教程 | 菜鸟教程",
-                "url": f"https://www.runoob.com/{query}",
-                "snippet": f"{query} 教程从基础到进阶，全面介绍{query}的使用方法。"
-                           f"包含丰富的实例和练习。",
-                "score": 0.82,
-            },
-            {
-                "title": f"深入理解{query} | 掘金技术社区",
-                "url": f"https://juejin.cn/post/{query}",
-                "snippet": f"这篇文章将带你深入理解{query}的工作原理，"
-                           f"以及在实际项目中如何应用和优化。",
-                "score": 0.76,
-            },
-            {
-                "title": f"{query} 官方文档",
-                "url": f"https://docs.example.com/{query}",
-                "snippet": f"{query} 官方文档，包含完整的 API 参考、"
-                           f"配置说明和最佳实践指南。",
-                "score": 0.70,
-            },
-        ]
-        return mock_results[:max_results]
 
 
 # 全局搜索引擎实例

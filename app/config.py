@@ -103,6 +103,34 @@ class Settings(BaseSettings):
     code_eval_service_url: str = ""
     code_eval_timeout_seconds: float = 5.0
 
+    # ── MCP 工具接入（stdio 方式拉起 app/mcp_server 下的 MCP Server） ──
+    # 关闭后 QA 不调用 MCP 工具，直接走业务降级（直答）
+    mcp_enabled: bool = True
+    mcp_timeout_seconds: float = 15.0
+    # QA 知识库检索后端：milvus（进程内直连默认） / mcp（经知识库 MCP Server）
+    qa_retrieval_backend: str = "milvus"
+
+    # ── 联网搜索（MCP web_search 工具使用的搜索引擎） ──
+    # duckduckgo（默认，免 Key） / tavily / bing / google
+    search_engine: str = "duckduckgo"
+    tavily_api_key: str = ""
+    bing_api_key: str = ""
+    google_api_key: str = ""
+    google_cx: str = ""
+
+    # ── A2A 协议（Agent-to-Agent，方案 A：进程内协议门面） ──
+    # 关闭后 /a2a 路由统一返回 503
+    a2a_enabled: bool = True
+    # 写入 Agent Card 的对外访问基址（部署时改为实际地址）
+    a2a_public_base_url: str = "http://127.0.0.1:8000"
+    # 远程 Agent 映射（JSON），如 {"interview": "http://127.0.0.1:8000/a2a/interview"}
+    # 命中时 Pipeline 通过 A2A Client 远程调用对应 Agent，失败自动回退本地直调
+    a2a_remote_agents: str = ""
+    # A2A 调用超时（秒）
+    a2a_timeout_seconds: float = 180.0
+    # 可选鉴权：设置后 POST /a2a/{agent} 需携带 Authorization: Bearer <token>
+    a2a_auth_token: str = ""
+
     # ── 简历六维评分执行模式：parallel（并行） / serial（串行，用于基准对比） ──
     resume_scoring_mode: str = "parallel"
 

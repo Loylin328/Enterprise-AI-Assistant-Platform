@@ -20,7 +20,7 @@
 import asyncio
 import logging
 from datetime import datetime
-from typing import List, Dict
+from typing import List, Dict, Optional
 
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
 
@@ -439,11 +439,20 @@ async def _do_search(
     top_k: int = 10,
 ) -> List[Dict]:
     """
-    混合检索实现：稠密向量 + 稀疏向量加权融合。
+    混合检索实现，支持两种后端（由 QA_RETRIEVAL_BACKEND 控制）：
 
-    调用 BGE-M3 生成稠密+稀疏向量，在 Milvus 中检索，
-    WeightedRanker 方式融合两路结果，返回 Top-K 文档。
+    - milvus（默认）：进程内直连 BGE-M3 + Milvus，延迟更低；
+    - mcp：经 MCP 协议调用 knowledge_base_server 的 knowledge_search 工具；
+      调用失败（None）时自动降级为进程内直连。
     """
+    from app.config import get_settings
+
+    if get_settings().qa_retrieval_backend.lower() == "mcp":
+        mcp_docs = await _do_search_via_mcp(query, tenant_id, top_k)
+        if mcp_docs is not None:
+            return mcp_docs
+        logger.warning("_do_search.mcp_failed_fallback_to_milvus")
+
     try:
         from app.vector.milvus_client import MilvusVectorClient, BGEMEmbedder
 
@@ -476,6 +485,50 @@ async def _do_search(
         logger.warning(f"_do_search.failed: {e}, falling back to mock")
         # 兜底：返回空结果，让上层走低置信度兜底
         return []
+
+
+async def _do_search_via_mcp(
+    query: str,
+    tenant_id: str,
+    top_k: int,
+) -> Optional[List[Dict]]:
+    """经 MCP 知识库工具检索；返回 None 表示调用失败（可降级），[] 表示成功但无命中。"""
+    from app.core.mcp_client import get_mcp_client
+
+    raw = await get_mcp_client().call_tool(
+        "knowledge_base",
+        "knowledge_search",
+        {
+            "query": query,
+            "tenant_id": tenant_id,
+            "top_k": top_k,
+            "search_type": "hybrid",
+        },
+    )
+    if raw is None:
+        return None
+    if isinstance(raw, dict):
+        raw = raw.get("result", [])
+    if not isinstance(raw, list):
+        return None
+
+    docs: List[Dict] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        content = item.get("content") or ""
+        if not content:
+            continue
+        try:
+            score = float(item.get("score", 0) or 0)
+        except (TypeError, ValueError):
+            score = 0.0
+        docs.append({
+            "content": content,
+            "score": score,
+            "metadata": item.get("metadata") or {},
+        })
+    return docs[:top_k]
 
 
 # ──────────────────────────────────────────────────────────────
@@ -631,36 +684,68 @@ async def generate_answer_node(state: QAState) -> dict:
 
 async def web_search_fallback_node(state: QAState) -> dict:
     """
-    低置信度分支的联网搜索节点。
+    低置信度分支 / 通用问题的联网搜索节点。
 
-    当知识库检索置信度不足时，调用 Web Search MCP 工具
-    从互联网搜索补充信息，提升回答质量。
-    MCP 不可用则静默返回空，走 LLM 直答兜底。
+    通过 MCP 协议调用联网搜索工具（app/mcp_server/web_search_server.py）。
+    MCP 未启用、Server 不可用或工具报错时返回空结果并标记 fallback_used，
+    由下游 generate_direct / generate_general 走 LLM 直答兜底。
     """
     if not state.get("enable_web_search", False):
         return {"web_search_results": []}
 
+    query = state["query"]
     try:
-        # 实际项目中调用 MCP 客户端的 web_search 工具
-        # 这里提供模拟实现
-        query = state["query"]
-        await asyncio.sleep(0.01)  # 模拟网络延迟
+        from app.core.mcp_client import get_mcp_client
 
-        mock_results = [
-            {
-                "title": f"{query} - 相关信息",
-                "url": "https://example.com/info",
-                "snippet": f"关于{query}的一般性说明和参考资料。"
-                           "请注意：以下内容来自互联网搜索，具体以企业内部规定为准。",
-            },
-        ]
+        raw = await get_mcp_client().call_tool(
+            "web_search",
+            "web_search",
+            {"query": query, "max_results": 5, "search_depth": "basic"},
+        )
+        results = _normalize_web_results(raw)
+        if not results:
+            logger.warning(
+                f"web_search_fallback.empty: mcp_result={'None' if raw is None else type(raw).__name__}"
+            )
+            return {"web_search_results": [], "fallback_used": True}
 
-        logger.info(f"web_search_fallback.done: count={len(mock_results)}")
-        return {"web_search_results": mock_results}
+        logger.info(f"web_search_fallback.done: count={len(results)}, source=mcp")
+        return {"web_search_results": results}
 
     except Exception as e:
         logger.warning(f"web_search_fallback.failed: {e}")
         return {"web_search_results": [], "fallback_used": True}
+
+
+def _normalize_web_results(raw) -> List[Dict]:
+    """把 MCP 工具返回结果归一化为 [{title, url, snippet, score}]。"""
+    if raw is None:
+        return []
+    if isinstance(raw, dict):
+        raw = raw.get("result", raw.get("results", [raw]))
+    if not isinstance(raw, list):
+        return []
+
+    normalized: List[Dict] = []
+    for idx, item in enumerate(raw):
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("title") or "").strip()
+        url = str(item.get("url") or "").strip()
+        snippet = str(item.get("snippet") or item.get("content") or "").strip()
+        if not (title or url or snippet):
+            continue
+        try:
+            score = float(item.get("score", 1.0 - idx * 0.05))
+        except (TypeError, ValueError):
+            score = 1.0 - idx * 0.05
+        normalized.append({
+            "title": title,
+            "url": url,
+            "snippet": snippet,
+            "score": score,
+        })
+    return normalized
 
 
 # ──────────────────────────────────────────────────────────────

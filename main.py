@@ -26,6 +26,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.config import get_settings
 from app.api.v1 import api_router
+from app.a2a.server import router as a2a_router
 from app.schemas.common import error_response
 import os
 
@@ -79,10 +80,26 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning("app.model_warmup_failed", error=str(e))
 
+    # 拉起 MCP 工具服务（stdio 子进程），失败不影响主流程（QA 会自动降级）
+    try:
+        from app.core.mcp_client import get_mcp_client
+        await get_mcp_client().start()
+        logger.info(
+            "app.mcp_ready",
+            servers=get_mcp_client().available_servers(),
+        )
+    except Exception as e:
+        logger.warning("app.mcp_start_failed", error=str(e))
+
     logger.info("app.started", port=settings.app_port)
     yield
     # ── 关闭阶段 ──
     logger.info("app.shutting_down")
+    try:
+        from app.core.mcp_client import get_mcp_client
+        await get_mcp_client().close()
+    except Exception as e:
+        logger.warning("app.mcp_close_failed", error=str(e))
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -120,6 +137,9 @@ app.add_middleware(
 # ═══════════════════════════════════════════════════════════════
 
 app.include_router(api_router)
+# A2A 协议（方案 A：进程内协议门面，Agent Card + JSON-RPC）
+# 始终挂载，A2A_ENABLED=false 时由路由层统一返回 503
+app.include_router(a2a_router)
 
 
 # ═══════════════════════════════════════════════════════════════

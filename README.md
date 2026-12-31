@@ -8,17 +8,19 @@ Agent-Demo 是一个面向企业场景的 AI 智能体平台，旨在通过大�
 
 ## 技术栈
 
-| 类别 | 技术 | 版本 |
+| 类别 | 技术 | 说明 |
 |------|------|------|
-| 后端框架 | FastAPI | 0.100+ |
-| 数据校验 | Pydantic | 2.x |
-| ASGI 服务器 | Uvicorn | 0.23+ |
-| 大语言模型 | 可插拔（支持 OpenAI / 通义 / 文心等） | - |
-| 向量数据库 | Milvus / PGVector | - |
-| 关系数据库 | PostgreSQL / MySQL | - |
-| 缓存 | Redis | 7.x |
-| 消息队列 | RabbitMQ / Redis Stream | - |
-| 容器化 | Docker + Docker Compose | - |
+| 后端框架 | FastAPI + Uvicorn | 异步接口、SSE 流式输出 |
+| 编排 | LangGraph | StateGraph、条件路由、MemorySaver、interrupt 人工审核 |
+| 大语言模型 | OpenAI 兼容接口 | 通义千问 / DeepSeek 等，按场景切换 chat / code 模型 |
+| 向量检索 | Milvus + BGE-M3 + BGE-Reranker-v2-m3 | 稠密 + 稀疏混合检索、重排与置信度判断 |
+| Query 路由 | MiniLM 四分类 + 规则 + LLM 兜底 | GENERAL / PRECISE / VAGUE / BROAD |
+| 工具协议 | MCP（stdio） | 联网搜索、知识库检索两个独立工具服务，超时自动降级 |
+| 协议互操作 | A2A（Agent-to-Agent） | 方案 A 进程内协议门面：Agent Card + JSON-RPC 2.0，支持 message/send、message/stream(SSE)、tasks/get、tasks/cancel |
+| 可观测 | Langfuse v3 + 本地 Token 统计 | Trace 链路、Token 与成本估算 |
+| 关系数据库 | PostgreSQL | 启动自动建表；运行期会话状态由 MemorySaver 维护 |
+| 缓存 | Redis | 随 compose 启动，主流程未强依赖 |
+| 容器化 | Docker Compose | 业务中间件 + Langfuse 独立栈共 12 个容器 |
 
 ## 架构图（文字描述）
 
@@ -195,7 +197,7 @@ uvicorn main:app --host 0.0.0.0 --port 8000 --reload
 **核心能力：**
 - 知识库检索增强生成（RAG）
 - 多轮对话上下文理解
-- 联网搜索补充信息
+- 联网搜索补充信息（通过 MCP 协议调用 web_search 工具）
 - 会话历史持久化
 - 流式输出（SSE）
 
@@ -412,6 +414,53 @@ A: 支持。所有接口都要求传入 `tenant_id`，数据按租户隔离。�
 ### Q6: 接口报 422 错误是什么原因？
 
 A: 422 表示请求参数校验失败，请检查请求体字段是否符合 Schema 定义。错误响应的 `data.errors` 字段会列出具体校验错误信息。
+
+---
+
+## MCP 工具接入
+
+平台通过 MCP（Model Context Protocol）把外部工具以独立 Server 进程的方式接入 Agent，客户端实现见 `app/core/mcp_client.py`：
+
+- **MCP Server**（`app/mcp_server/`，stdio 传输）：
+  - `web_search_server.py`：`web_search` / `fetch_webpage` / `search_suggestions` 三个工具；搜索引擎由 `SEARCH_ENGINE` 选择，支持 DuckDuckGo（默认，免 Key）、Tavily（质量更稳，需 `TAVILY_API_KEY`）、Bing、Google；
+  - `knowledge_base_server.py`：`knowledge_search` / `get_document_detail` 两个工具，复用项目内 BGE-M3 + Milvus 的稠密/稀疏混合检索，与 QA 直连检索口径一致。
+- **MCP Client**：进程内单例。`main.py` lifespan 以子进程方式拉起所需 Server（`python -m app.mcp_server.xxx`），初始化 `ClientSession` 并提供 `list_tools` / `call_tool`；调用带超时（默认 15s），工具结果统一解码为 Python 对象（兼容 list / dict / 空结果），Server 未启用、启动失败、超时或工具报错时返回 `None`，交业务层降级，不阻塞主流程；应用关闭时逆序释放连接。
+- **QA 接入点**：
+  - `web_search_fallback_node`：`enable_web_search=true` 且问题被分类为 `GENERAL` 或知识库检索低置信度时，经 MCP 调用 `web_search`，结果归一化为 `[{title, url, snippet}]` 注入提示词（回答模式 `web_augmented`）；未开启、无结果或调用失败时返回空并标记 `fallback_used`，走 LLM 直答；
+  - `_do_search`：当 `QA_RETRIEVAL_BACKEND=mcp` 时经 `knowledge_search` 检索，失败自动回退到进程内 Milvus 直连（默认 `milvus`）。
+- **配置项**（`.env`）：
+  - `MCP_ENABLED=true`（总开关）、`MCP_TIMEOUT_SECONDS=15.0`、`QA_RETRIEVAL_BACKEND=milvus|mcp`；
+  - `SEARCH_ENGINE=duckduckgo|tavily|bing|google`、`TAVILY_API_KEY=tvly-...`。
+- **依赖**：`mcp>=2.0.0`；联网搜索需 `ddgs`（DuckDuckGo）或 `tavily-python`（Tavily），未安装或网络不可达时自动降级。
+- **验证**：
+  - `python scripts/test_mcp.py`：启动 Client → 列出工具 → 调用工具 → 校验结果解码、未连接 Server 返回 `None`、QA 节点开关与降级（**6/6 通过**）；
+  - 接口实测：`帮我查一下最新的AI新闻`（`enable_web_search=true`）→ 分类为 `GENERAL` → MCP 调用 `web_search` 返回 5 条结果 → 回答日志 `mode=web_augmented`；
+  - Tavily Key 无效或超时时，日志会打印 `Tavily search failed` / `mcp.call_timeout`，随后降级（如 DuckDuckGo 或 LLM 直答），业务不中断。
+
+---
+
+## A2A 协议接入（方案 A）
+
+平台按 A2A（Agent-to-Agent）协议把四个 Agent 暴露为可互操作服务。**方案 A** 不拆分独立进程，而是在现有 FastAPI 进程内挂载协议门面（`app/a2a/`），协议格式与独立部署一致，外部客户端可直接发现与调用；后续如需拆分为独立服务，只需把同一套门面迁出。
+
+- **端点**：
+  - `GET /a2a/agents`：列出全部 Agent Card（自定义发现入口）；
+  - `GET /a2a/{agent}/.well-known/agent-card.json`：标准 Agent Card（兼容 `agent.json`），包含 `name / description / url / version / protocolVersion / capabilities.streaming / skills` 等；
+  - `POST /a2a/{agent}`：JSON-RPC 2.0 端点（`agent` ∈ `qa / exam / resume / interview`）。
+- **JSON-RPC 方法**：
+  - `message/send`：发送消息返回 `Task`；`configuration.blocking=false` 时立即返回 `submitted`，后台异步执行；
+  - `message/stream`：SSE 返回 `task` → `status-update(working)` → `artifact-update` → `status-update(final)`；
+  - `tasks/get`：查询任务状态与产物；`tasks/cancel`：取消未结束任务（已取消状态不会被后台执行覆盖）。
+- **任务状态**：`submitted → working → completed / failed / canceled / input-required`。产物通过 `artifacts[].parts` 返回，`text` 为摘要、`data` 为结构化结果。
+- **Agent 输入映射**（消息 `text` + `metadata`，也接受 `data` part）：
+  - `qa`：`text` 为问题；`metadata` 可传 `tenant_id / user_id / session_id / enable_web_search`；
+  - `resume`：`text` 为简历文本（或 `metadata.resume_text`）；`metadata.target_position / scoring_mode`；
+  - `interview`：`text` 为回答；首轮 `metadata.start=true`；`metadata` 可传 `interview_id / candidate_id / candidate_name / position / resume_data / resume_score`；
+  - `exam`：`metadata.exam_data`（或 JSON 文本 `{questions:[...]}` / `{answers:[...]}`）；AI 预批改后在人工审核节点挂起，任务状态返回 **`input-required`**；客户端用同一 `taskId` 追加消息并在 `metadata.review_decision` 提交 `{"action":"approve|modify|reject", ...}`，服务端恢复 LangGraph 中断并完成发布。
+- **Pipeline 远程调用**：`A2A_REMOTE_AGENTS` 为 JSON 映射（如 `{"interview":"http://127.0.0.1:8000/a2a/interview"}`）。命中时招聘 Pipeline 的初面阶段经 `A2AClient` 走 A2A 调用，返回 `interview_transport="a2a"`；远程调用失败自动回退本地直调（`local_fallback` 并记录 `interview_a2a_error`），不阻塞主流程。
+- **配置项**（`.env`）：`A2A_ENABLED`、`A2A_PUBLIC_BASE_URL`（写入 Agent Card 的对外基址）、`A2A_REMOTE_AGENTS`、`A2A_TIMEOUT_SECONDS`、`A2A_AUTH_TOKEN`（非空时 `POST /a2a/{agent}` 需携带 `Authorization: Bearer <token>`）。
+- **验证**：`python scripts/test_a2a.py [base_url]` —— 4 个 Agent Card、QA `message/send` 与 `tasks/get`、SSE 流式、任务取消、Exam `input-required → 审核恢复`、Resume 六维评分、Interview 首轮开场、未知 method 错误码，实测 **14/14 通过**；`A2A_REMOTE_AGENTS` 配置后招聘 Pipeline 初面实测 `interview_transport=a2a`。
+- **实现说明**：协议层为自实现 JSON-RPC + SSE（不依赖 `a2a-sdk`），任务表为进程内存储（单实例，方案 A）；未实现 push notifications 与 `tasks/resubscribe`。
 
 ---
 

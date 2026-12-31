@@ -19,6 +19,7 @@ Agent 编排层
 """
 
 import asyncio
+import json
 import logging
 import time
 import functools
@@ -254,6 +255,27 @@ def _graph_config(thread_id: str, agent_type: str) -> Dict[str, Any]:
     except Exception:
         pass
     return cfg
+
+
+def _a2a_remote_url(agent_type: str) -> Optional[str]:
+    """读取 A2A_REMOTE_AGENTS 映射；未配置、关闭或解析失败时返回 None（走本地直调）。"""
+    try:
+        from app.config import get_settings
+
+        settings = get_settings()
+        if not settings.a2a_enabled:
+            return None
+        raw = (settings.a2a_remote_agents or "").strip()
+        if not raw:
+            return None
+        mapping = json.loads(raw)
+        if isinstance(mapping, dict):
+            url = mapping.get(agent_type)
+            if url:
+                return str(url).rstrip("/")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("a2a.remote_config_invalid: %s", exc)
+    return None
 
 
 def exam_thread_id(exam_id: str, submission_id: str) -> str:
@@ -697,23 +719,62 @@ async def run_recruitment_pipeline(
         },
     }
 
+    interview_kwargs = {
+        "interview_id": f"auto_{resume_id}",
+        "candidate_id": candidate_id,
+        "candidate_name": candidate_name,
+        "position": target_position,
+        "tenant_id": tenant_id,
+        "resume_data": resume_data,
+        "resume_score": final_score,
+        "message": "",  # 首轮，触发初始化和开场
+    }
+    remote_url = _a2a_remote_url("interview")
+    transport = "local"
+    a2a_error = ""
     try:
-        interview_id = f"auto_{resume_id}"
-        interview_result = await run_interview_agent(
-            interview_id=interview_id,
-            candidate_id=candidate_id,
-            candidate_name=candidate_name,
-            position=target_position,
-            tenant_id=tenant_id,
-            resume_data=resume_data,
-            resume_score=final_score,
-            message="",  # 首轮，触发初始化和开场
-        )
+        if remote_url:
+            try:
+                from app.a2a.client import extract_task_content, get_a2a_client
+
+                a2a_metadata = json.loads(json.dumps(
+                    {**interview_kwargs, "start": True},
+                    ensure_ascii=False, default=str))
+                task = await get_a2a_client().send_message(
+                    remote_url, "", metadata=a2a_metadata)
+                task_state = (task.get("status") or {}).get("state")
+                if task_state != "completed":
+                    detail = ""
+                    for part in ((task.get("status") or {}).get("message") or {}).get("parts", []):
+                        if isinstance(part, dict) and part.get("text"):
+                            detail = str(part["text"])
+                            break
+                    raise RuntimeError(
+                        f"A2A interview task state={task_state} {detail}".strip())
+                content = extract_task_content(task)
+                interview_result = content.get("data") or {
+                    "reply": content.get("text", ""), "transport": "a2a"}
+                transport = "a2a"
+                logger.info(
+                    "Recruitment pipeline: interview via A2A url=%s task=%s",
+                    remote_url, task.get("id"))
+            except Exception as remote_exc:  # noqa: BLE001
+                a2a_error = str(remote_exc)
+                logger.warning(
+                    "Recruitment pipeline: A2A interview failed, fallback local: %s",
+                    remote_exc)
+        if transport != "a2a":
+            interview_result = await run_interview_agent(**interview_kwargs)
+            transport = "local_fallback" if a2a_error else "local"
         pipeline_result["interview_result"] = interview_result
+        pipeline_result["interview_transport"] = transport
+        if a2a_error:
+            pipeline_result["interview_a2a_error"] = a2a_error
     except Exception as e:
         logger.error(f"Recruitment pipeline: interview stage failed: {e}")
         pipeline_result["status"] = "partial_success"
         pipeline_result["termination_reason"] = f"AI 初面启动失败: {str(e)}"
+        pipeline_result["interview_transport"] = transport
         return pipeline_result
 
     pipeline_result["status"] = "completed"
